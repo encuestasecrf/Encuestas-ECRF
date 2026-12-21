@@ -88,10 +88,10 @@ function applyPub(r){
 async function boot(){
   U.loading=true;U.bootErr="";render();
   try{
-    applyPub(await call("pub"));
+    const pr=await call("pub");if(!pr||!pr.ok)throw new Error("Servidor: "+((pr&&pr.error)||"respuesta inválida"));applyPub(pr);
     let cr=null;try{cr=JSON.parse(sessionStorage.getItem("ecrf-cred")||"null")}catch(e){}
     if(cr){const r=await call("login",{auth:cr});if(r.ok){U.cred=cr;buildStaff(r);U.panel=true;U.tab="hist";if(!r.config&&r.user.role==="administrador")save()}else sessionStorage.removeItem("ecrf-cred")}
-  }catch(e){U.bootErr="No se pudo conectar con el servidor. Revisa tu conexión e inténtalo de nuevo."}
+  }catch(e){U.bootErr="No se pudo cargar los datos. "+(e&&e.message?e.message:"")}
   U.loading=false;render()}
 const U={sess:null,panel:false,draft:{__datos:{}},done:false,tried:false,err:"",tab:"hist",per:null,det:null,edit:false};
 const $=id=>document.getElementById(id);
@@ -364,7 +364,7 @@ async function exportPdf(idx){
   U.herr="";
   try{
     const per=S.periods.find(p=>p.id===(U.per||cur().id))||cur(),r=per.res[idx],ar=area(r.area),pf=(per.prof||{})[r.email]||{};
-    await loadPdf();const fa=fvAct();const logo=await loadImgData((fa&&fa.logo)||"logo.png");
+    await loadPdf();const fa=fvAct();const logo=await loadImgData((fa&&fa.logo)||"assets/logo.png");
     const {jsPDF}=window.jspdf,doc=new jsPDF({unit:"mm",format:"a4"}),F=S.formato,X=15,W=180;
     const T=(t,x,y,o={})=>{doc.setFont("helvetica",o.b?"bold":"normal");doc.setFontSize(o.s||9);doc.text(String(t),x,y,{align:o.a||"left",baseline:o.bl||"alphabetic"})};
     const box=(x,y,w,h,fill)=>{if(fill){doc.setFillColor(...fill);doc.rect(x,y,w,h,"FD")}else doc.rect(x,y,w,h)};
@@ -729,7 +729,7 @@ function playIntro(){
    <g>${sp.join("")}</g>
    <g id="istar" style="opacity:0;transform-origin:200px 92px"><circle cx="200" cy="92" r="46" fill="url(#gs)"/><path d="M200 66 L206.5 84 L225 84 L210 95.500 L215.800 114 L200 103 L184.200 114 L190 95.500 L175 84 L193.500 84Z" fill="#ffd45e" stroke="#fff2b8" stroke-width="1.500" stroke-linejoin="round"/></g>
   </svg></div>
-  <div class="i-logo2" id="ilogo"><img src="logo.png" alt="SEDAPAL"></div>
+  <div class="i-logo2" id="ilogo"><img src="assets/logo.png" alt="SEDAPAL"></div>
   <button class="i-skip" data-a="introend">Saltar ›</button>`;
   startStars(el.querySelector(".i-stars"));
   const tw=[...el.querySelectorAll(".tw")],star=$("istar"),lg=$("ilogo"),t0=performance.now();
