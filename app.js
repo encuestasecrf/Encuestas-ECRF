@@ -1,3 +1,4 @@
+
 const KEY="ecrf-encuesta-boceto-v11";
 let BANDS=[["Muy insatisfecho","1"],["Insatisfecho","2"],["Ni satisfecho ni insatisfecho","3"],["Satisfecho","4"],["Muy satisfecho","5"]];
 const SCALE=[["😟","Muy mala"],["🙁","Mala"],["😐","Regular"],["🙂","Buena"],["😍","Excelente"]];
@@ -32,11 +33,66 @@ function seed(){
     {id:"2026-12",label:"Diciembre 2026",open:true,prof:{},res:[]}];
   return {formato:{...FORMATO},templates:{},padron:[{ficha:"15481",nombre:"Carlos Demo Quispe"},{ficha:"15482",nombre:"Jaime Demo Ramos"},{ficha:"15483",nombre:"Ana Demo Flores"},{ficha:"15484",nombre:"María Demo Torres"},{ficha:"15485",nombre:"Luis Demo Pérez"}],areas,users,periods,gerencias:[{n:"Gerencia de ejemplo A",eq:["ECRF","EEP","ETM"]},{n:"Gerencia de ejemplo B",eq:["GPDP","EMA"]},{n:"Gerencia de ejemplo C",eq:["EQ1","EQ2"]}]};
 }
-let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
-if(!S||!S.areas||!S.padron)S=seed();S.templates=S.templates||{};S.formato=S.formato||{...FORMATO};
+const API=String(window.ECRF_API||"").trim(),REMOTE=!!API;
+async function call(action,payload){
+  const r=await fetch(API,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action,...payload})});
+  if(!r.ok)throw new Error("No se pudo conectar con el servidor.");return r.json()}
+function cleanSeed(){const s=seed();s.padron=[];s.users=[];s.gerencias=[];s.templates={};s.periods=[{id:"p0",label:"",open:false,prof:{},res:[]}];return s}
+let S;
+if(REMOTE)S=cleanSeed();else{try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+if(!S||!S.areas||!S.padron)S=seed();}
+S.templates=S.templates||{};S.formato=S.formato||{...FORMATO};
 if(!S.formatos||!S.formatos.length){S.formatos=[makeFormatoFromState()];S.fvAct=S.formatos[0].id}
 S.oldAreas=S.oldAreas||[];applyBandsOnly();syncEnc();
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+let lastSec={},saveT=null,saving=false;
+const setSv=t=>{const e=document.getElementById("svst");if(e)e.textContent=t;U.sv=t};
+function secData(){
+  const enc=S.users.filter(u=>u.role==="encuestado"),acc={};
+  enc.forEach(u=>{acc[u.ficha]=Object.keys(u.acc||{}).filter(k=>u.acc[k])});
+  return {padron:{padron:S.padron,acc},gerencias:S.gerencias,
+    users:S.users.filter(u=>u.role!=="encuestado").map(u=>({id:u.id0||u.usr,usr:u.usr,pw:u.pw||"",name:u.name,role:u.role,cel:u.cel||"",areas:u.areas||[]})),
+    config:{areas:S.areas,oldAreas:S.oldAreas,formatos:S.formatos,fvAct:S.fvAct,formato:S.formato},
+    periods:S.periods.map(p=>({id:p.id,label:p.label,open:p.open}))}}
+function save(){
+  if(!REMOTE){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}return}
+  if(!U.cred)return;clearTimeout(saveT);setSv("Guardando…");saveT=setTimeout(pushSections,600)}
+async function pushSections(){
+  if(saving){saveT=setTimeout(pushSections,400);return}
+  const me=S.users.find(u=>u.email===U.sess);if(!me)return;
+  const adm=me.role==="administrador",allow=adm?["padron","gerencias","users","config","periods"]:["padron","config"];
+  const d=secData();saving=true;
+  try{
+    for(const sec of allow){
+      const js=JSON.stringify(d[sec]);if(lastSec[sec]===js)continue;
+      const r=await call("save",{auth:U.cred,section:sec,data:d[sec]});
+      if(!r.ok)throw new Error(r.error||"No se pudo guardar.");
+      if(sec==="users"){S.users.forEach(u=>{if(u.role!=="encuestado"){u.pw="";u.id0=u.usr}});lastSec.users=JSON.stringify(secData().users)}else lastSec[sec]=js}
+    setSv("✓ Guardado en el Google Sheet")}
+  catch(e){setSv("⚠ "+(e.message||e))}
+  saving=false}
+function buildStaff(r){
+  S.users=r.users.map(x=>({email:"s_"+x.usr,id0:x.usr,usr:x.usr,pw:"",name:x.name,role:x.role,cel:x.cel,areas:x.areas,acc:{}}));
+  S.padron=r.padron;S.gerencias=r.gerencias;
+  const c=r.config;if(c){S.areas=c.areas;S.oldAreas=c.oldAreas||[];S.formatos=c.formatos;S.fvAct=c.fvAct;S.formato=c.formato;applyBandsOnly()}
+  S.periods=r.periods.map(p=>{const q={id:p.id,label:p.label,open:p.open,prof:{},res:[]};p.res.forEach(x=>{const em="f"+x.ficha;q.res.push({id:x.id,email:em,area:x.area,ans:x.ans,ts:x.ts});q.prof[em]={ger:x.ger,eq:x.eq,ficha:x.ficha}});return q});
+  S.templates=Object.fromEntries(Object.entries(r.tpl||{}).map(([k,v])=>[k,{name:v.name,ts:v.ts}]));
+  S.padron.forEach(p=>{const u={email:"f"+p.ficha,ficha:p.ficha,name:p.nombre,role:"encuestado",acc:Object.fromEntries(S.areas.map(a=>[a.id,0]))};(r.acc[p.ficha]||[]).forEach(id=>u.acc[id]=1);S.users.push(u)});
+  const d=secData();lastSec={};Object.keys(d).forEach(k=>lastSec[k]=JSON.stringify(d[k]));
+  if(!c)delete lastSec.config;
+  U.sess="s_"+r.user.usr}
+function applyPub(r){
+  if(!r.empty){S.areas=r.config.areas;S.oldAreas=[];S.formato={...FORMATO,...(r.config.formato||{})};if(r.config.bands)BANDS=r.config.bands}
+  S.gerencias=r.gerencias;
+  S.periods=[{id:r.period?r.period.id:"p0",label:r.period?r.period.label:"",open:!!(r.period&&r.period.open),prof:{},res:[]}];
+  S.users=(r.contacts||[]).map((c,i)=>({email:"c"+i,role:"supervisor",name:c.name,cel:c.cel,areas:c.areas,acc:{}}))}
+async function boot(){
+  U.loading=true;U.bootErr="";render();
+  try{
+    applyPub(await call("pub"));
+    let cr=null;try{cr=JSON.parse(sessionStorage.getItem("ecrf-cred")||"null")}catch(e){}
+    if(cr){const r=await call("login",{auth:cr});if(r.ok){U.cred=cr;buildStaff(r);U.panel=true;U.tab="hist";if(!r.config&&r.user.role==="administrador")save()}else sessionStorage.removeItem("ecrf-cred")}
+  }catch(e){U.bootErr="No se pudo conectar con el servidor. Revisa tu conexión e inténtalo de nuevo."}
+  U.loading=false;render()}
 const U={sess:null,panel:false,draft:{__datos:{}},done:false,tried:false,err:"",tab:"hist",per:null,det:null,edit:false};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -57,7 +113,7 @@ const fullName=u=>((S.padron||[]).find(p=>String(p.ficha)===String(u.ficha))||{}
 const nm=e=>{const u=S.users.find(x=>x.email===e);return u?fullName(u):e};
 const profOf=em=>{for(let i=S.periods.length-1;i>=0;i--){const p=(S.periods[i].prof||{})[em];if(p&&(p.ger||p.eq))return p}return null};
 const areaByKey=k=>S.areas.find(a=>a.qs.some(q=>k===q.id||k.startsWith(q.id+"_")));
-const idUser=()=>{const f=((U.draft.__datos||{}).ficha||"").trim();return f?S.users.find(u=>String(u.ficha)===f&&u.role==="encuestado"):null};
+const idUser=()=>{const f=((U.draft.__datos||{}).ficha||"").trim();if(REMOTE)return U.enc&&String(U.enc.ficha)===f?U.enc:null;return f?S.users.find(u=>String(u.ficha)===f&&u.role==="encuestado"):null};
 
 /* ===== Preguntas ===== */
 function rowHTML(r){const m=String(r).match(/^([A-ZÁÉÍÓÚÑ ]{3,}):\s*(.*)$/);return m?`<b>${esc(m[1])}:</b><br>${esc(m[2])}`:esc(r)}
@@ -83,8 +139,10 @@ function datosH(d,u,ro,missD){
   return `<div class="q ${missD("ger")}"><label class="t"><span class="n">1.</span>¿ GERENCIA A LA QUE PERTENECE ?<sup>*</sup></label><div class="ctl" style="margin-top:12px;margin-left:24px"><select data-a="dat" data-k="ger"${dis}><option value="">Selecciona la respuesta</option>${S.gerencias.map(g=>`<option ${d.ger===g.n?"selected":""}>${esc(g.n)}</option>`).join("")}</select></div><div class="msg">Esta pregunta es obligatoria.</div></div>
   <div class="q ${missD("eq")}"><label class="t"><span class="n">2.</span>INGRESE LAS INICIALES DE SU EQUIPO (equipo evaluador)<sup>*</sup></label><div class="hint">${ro?"":d.ger?"Escriba solo las iniciales de su Equipo, Ejm. ECRF":"Primero elija su gerencia"}</div><div class="ctl" style="margin-left:24px"><select data-a="dat" data-k="eq" ${d.ger&&!ro?"":"disabled"}><option value="">Selecciona la respuesta</option>${((S.gerencias.find(g=>g.n===d.ger)||{eq:[]}).eq).map(e=>`<option ${d.eq===e?"selected":""}>${esc(e)}</option>`).join("")}</select></div><div class="msg">Esta pregunta es obligatoria.</div></div>
   <div class="q ${missD("ficha")}"><label class="t"><span class="n">3.</span>INGRESE SU N° DE FICHA<sup>*</sup></label><div class="hint">${ro?"":"Escriba solo los números de su ficha, Ejm. 15481"}</div><div class="ctl" style="margin-left:24px"><input type="text" inputmode="numeric" data-num="1" data-a="dat" data-k="ficha" value="${esc(d.ficha||"")}" placeholder="Escriba su respuesta"${dis}></div>
-  ${!ro&&d.ficha&&!u?`<div class="err" style="margin-left:24px">Su ficha no está habilitada para esta encuesta. Verifique el número o consulte con el responsable.</div>`:""}<div class="msg">Esta pregunta es obligatoria.</div></div>`}
+  ${!REMOTE&&!ro&&d.ficha&&!u?`<div class="err" style="margin-left:24px">Su ficha no está habilitada para esta encuesta. Verifique el número o consulte con el responsable.</div>`:""}<div class="msg">Esta pregunta es obligatoria.</div></div>`}
 function viewForm(){
+  if(U.loading)return `<p style="margin-top:40px">Cargando…</p>`;
+  if(U.bootErr)return `<div class="err">${esc(U.bootErr)}</div><p><button class="btn" data-a="retry">Reintentar</button></p>`;
   const p=cur(),d=U.draft.__datos||{},u=idUser(),enc=u&&u.role==="encuestado"?u:null;
   const as=enc?S.areas.filter(a=>enc.acc[a.id]):[];
   if(U.done)return `<h1 class="ttl">Gracias por su respuesta</h1><p>Su encuesta del periodo <b>${esc(p.label)}</b> fue registrada.</p><p><button class="btn" data-a="redo">Enviar otra respuesta</button></p>`;
@@ -98,7 +156,7 @@ function viewForm(){
     <div class="intro"><p>Estimado Cliente,</p><p>Como parte de la medición del <b>GRADO DE SATISFACCIÓN DE NUESTROS CLIENTES INTERNOS</b>, agradeceríamos su apoyo en el llenado de esta breve encuesta. Primero identifíquese: según su ficha, se cargarán los procesos que le corresponde evaluar.</p></div>
     ${datosH(d,u,false,missD)}
     ${enc&&!p.open?`<div class="note">La encuesta está cerrada en este momento.</div>`:""}${enc&&p.open&&!as.length?`<div class="note">Su ficha no tiene procesos asignados en esta encuesta. Consulte con el administrador.</div>`:""}
-    ${U.err?`<div class="err">${esc(U.err)}</div>`:""}<p style="margin-top:34px"><button class="btn" data-a="ident" ${okI?"":"disabled"}>Siguiente ›</button></p>`;
+    ${U.err?`<div class="err">${esc(U.err)}</div>`:""}<p style="margin-top:34px"><button class="btn" data-a="ident" ${okI&&!U.busy?"":"disabled"}>${U.busy?"Verificando…":"Siguiente ›"}</button></p>`;
   }else{
     const stepN=Math.min(U.step||0,as.length-1),a=as[stepN],dr=U.draft[a.id]||{},last=stepN===as.length-1;
     h=`<h1 class="ttl">${esc(a.proc)}</h1>
@@ -113,9 +171,9 @@ function viewForm(){
     if(as.length>1)h+=`<div class="stepbar"><b>Proceso ${stepN+1} de ${as.length}</b><span><i style="width:${Math.round((stepN+1)/as.length*100)}%"></i></span></div>`;
     a.qs.forEach(q=>{n++;h+=qHTML(q,dr,false,n)});
     const okA=a.qs.every(q=>!q.req||(q.type==="matrix"?q.rows.every((_,i)=>dr[q.id+"_"+i]):dr[q.id]));
-    h+=`${U.err?`<div class="err">${esc(U.err)}</div>`:""}<p class="row" style="margin-top:34px"><button class="btn ghost" data-a="${stepN>0?"prev":"unlock"}">‹ ${stepN>0?"Anterior":"Cambiar ficha"}</button>${last?`<button class="btn" data-a="submit">Enviar</button>`:`<button class="btn" data-a="next" ${okA?"":"disabled"}>Siguiente ›</button>`}</p>${!last&&!okA?`<div class="hint">El botón “Siguiente” se habilita al responder todos los criterios de este proceso.</div>`:""}`;
+    h+=`${U.err?`<div class="err">${esc(U.err)}</div>`:""}<p class="row" style="margin-top:34px"><button class="btn ghost" data-a="${stepN>0?"prev":"unlock"}">‹ ${stepN>0?"Anterior":"Cambiar ficha"}</button>${last?`<button class="btn" data-a="submit" ${U.busy?"disabled":""}>${U.busy?"Enviando…":"Enviar"}</button>`:`<button class="btn" data-a="next" ${okA?"":"disabled"}>Siguiente ›</button>`}</p>${!last&&!okA?`<div class="hint">El botón “Siguiente” se habilita al responder todos los criterios de este proceso.</div>`:""}`;
   }
-  h+=`<details class="note" style="margin-left:0;margin-top:50px"><summary><b>Fichas de prueba (solo en este boceto)</b></summary>${S.users.filter(x=>x.role==="encuestado").map(x=>`<div>${esc(tc(x.name))} · ficha <b>${esc(x.ficha)}</b></div>`).join("")}<div style="margin-top:6px">Supervisor: <b>supervisor</b> / <b>Super2026</b> (también luis / Luis2026 y gustavo / Gustavo2026) · Administrador: <b>admin</b> / <b>Admin2026</b> (botón de arriba a la derecha)</div></details>`;
+  if(!REMOTE)h+=`<details class="note" style="margin-left:0;margin-top:50px"><summary><b>Fichas de prueba (solo en este boceto)</b></summary>${S.users.filter(x=>x.role==="encuestado").map(x=>`<div>${esc(tc(x.name))} · ficha <b>${esc(x.ficha)}</b></div>`).join("")}<div style="margin-top:6px">Supervisor: <b>supervisor</b> / <b>Super2026</b> (también luis / Luis2026 y gustavo / Gustavo2026) · Administrador: <b>admin</b> / <b>Admin2026</b> (botón de arriba a la derecha)</div></details>`;
   return h;
 }
 function submitForm(){
@@ -123,6 +181,10 @@ function submitForm(){
   const as=S.areas.filter(a=>u.acc[a.id]);U.tried=true;
   const bad=!d.ger||!d.eq||as.some(a=>a.qs.some(q=>q.req&&(q.type==="matrix"?q.rows.some((_,i)=>!(U.draft[a.id]||{})[q.id+"_"+i]):!(U.draft[a.id]||{})[q.id])));
   if(bad){U.err="Falta responder preguntas obligatorias (*).";render();const m=document.querySelector(".q.miss");if(m)m.scrollIntoView({block:"center"});return}
+  if(REMOTE){if(U.busy)return;U.busy=true;
+    call("submit",{ficha:u.ficha,ger:d.ger,eq:d.eq,answers:Object.fromEntries(as.map(x=>[x.id,U.draft[x.id]||{}]))}).then(r=>{U.busy=false;
+      if(!r.ok){U.err=r.error||"No se pudo enviar.";return render()}
+      U.done=true;U.tried=false;U.err="";render();scrollTo(0,0)}).catch(()=>{U.busy=false;U.err="No se pudo conectar con el servidor. Inténtalo de nuevo.";render()});return}
   const p=cur();if(!p.open)return;p.prof=p.prof||{};p.prof[u.email]={ger:d.ger,eq:d.eq,ficha:u.ficha};
   as.forEach(x=>{p.res=p.res.filter(r=>!(r.email===u.email&&r.area===x.id));p.res.push({email:u.email,area:x.id,ans:{...(U.draft[x.id]||{})},ts:new Date().toISOString()})});
   save();U.done=true;U.tried=false;U.err="";render();scrollTo(0,0);
@@ -148,7 +210,7 @@ function viewStaff(){
   else if(U.tab==="users"&&adm)body=viewUsers();
   else if(U.tab==="fmt"&&adm)body=viewFmt();
   else if(U.tab==="edit"&&adm)body=U.det?viewDetail(true):viewHist(true);
-  return `<span class="sec">${adm?"🛠️ PANEL DE ADMINISTRADOR":"👁️ PANEL DE SUPERVISOR"}</span>
+  return `<span class="sec">${adm?"🛠️ PANEL DE ADMINISTRADOR":"👁️ PANEL DE SUPERVISOR"}</span>${REMOTE?` <span id="svst" style="font-size:12px;color:var(--mut);margin-left:10px">${esc(U.sv||"Conectado al Google Sheet")}</span>`:""}
   <h2>¡Bienvenido(a), ${esc(tc(user().name))}! 👋</h2>
   <p class="lead">${adm?"Tienes acceso a todo: formulario, dominios, personal y fichas, resultados, informes, usuarios, formato de encuesta y edición de resultados.":"Puedes editar el formulario de los procesos que tienes a cargo y el personal encuestado (con el padrón de fichas), consultar los resultados y generar informes de tus procesos."}</p>
   <div class="tabs">${tabs.map(t=>`<button class="${U.tab===t[0]?"on":""}" data-a="tab" data-v="${t[0]}">${t[1]}</button>`).join("")}</div>${body}`;
@@ -175,7 +237,7 @@ function viewPadron(){
 function viewUsers(){
   const st=S.users.filter(u=>u.role!=="encuestado"),me=user().email;
   return `<p class="lead" style="margin-top:0">Usuarios del equipo ECRF que ingresan por el ícono de usuario. Solo los administradores pueden editarlos. Los supervisores aparecen como responsables (con su celular) en el “contáctese con…” de los procesos que tienen a cargo.</p>
-  <table><tr><th>NOMBRE</th><th>USUARIO</th><th>CELULAR</th><th>CONTRASEÑA</th><th>PERFIL</th><th>PROCESOS A CARGO</th><th></th></tr>${st.map(u=>`<tr><td><input type="text" data-a="ustaff" data-k="name" data-v="${esc(u.email)}" value="${esc(u.name)}"></td><td><input type="text" data-a="ustaff" data-k="usr" data-v="${esc(u.email)}" value="${esc(u.usr||"")}"></td><td><input type="text" inputmode="tel" data-a="ustaff" data-k="cel" data-v="${esc(u.email)}" value="${esc(u.cel||"")}" placeholder="Celular"></td><td><input type="text" data-a="ustaff" data-k="pw" data-v="${esc(u.email)}" value="${esc(u.pw||"")}"></td><td><select data-a="urole" data-v="${esc(u.email)}"><option value="supervisor" ${u.role==="supervisor"?"selected":""}>Supervisor</option><option value="administrador" ${u.role==="administrador"?"selected":""}>Administrador</option></select></td><td>${u.role==="administrador"?`<small>Todos</small>`:S.areas.map(a=>`<button class="mk ${(u.areas||[]).includes(a.id)?"v":"x"}" style="width:auto;padding:0 8px;height:30px;margin:2px;font-size:12px" data-a="sarea" data-v="${esc(u.email)}|${a.id}">${a.icon} ${esc(a.name)}</button>`).join("")}</td><td>${u.email===me?"":`<button class="btn red sm" data-a="sdel" data-v="${esc(u.email)}">✕</button>`}</td></tr>`).join("")}</table>
+  <table><tr><th>NOMBRE</th><th>USUARIO</th><th>CELULAR</th><th>CONTRASEÑA</th><th>PERFIL</th><th>PROCESOS A CARGO</th><th></th></tr>${st.map(u=>`<tr><td><input type="text" data-a="ustaff" data-k="name" data-v="${esc(u.email)}" value="${esc(u.name)}"></td><td><input type="text" data-a="ustaff" data-k="usr" data-v="${esc(u.email)}" value="${esc(u.usr||"")}"></td><td><input type="text" inputmode="tel" data-a="ustaff" data-k="cel" data-v="${esc(u.email)}" value="${esc(u.cel||"")}" placeholder="Celular"></td><td><input type="text" data-a="ustaff" data-k="pw" data-v="${esc(u.email)}" value="${esc(u.pw||"")}" ${REMOTE?`placeholder="(sin cambios)"`:""}></td><td><select data-a="urole" data-v="${esc(u.email)}"><option value="supervisor" ${u.role==="supervisor"?"selected":""}>Supervisor</option><option value="administrador" ${u.role==="administrador"?"selected":""}>Administrador</option></select></td><td>${u.role==="administrador"?`<small>Todos</small>`:S.areas.map(a=>`<button class="mk ${(u.areas||[]).includes(a.id)?"v":"x"}" style="width:auto;padding:0 8px;height:30px;margin:2px;font-size:12px" data-a="sarea" data-v="${esc(u.email)}|${a.id}">${a.icon} ${esc(a.name)}</button>`).join("")}</td><td>${u.email===me?"":`<button class="btn red sm" data-a="sdel" data-v="${esc(u.email)}">✕</button>`}</td></tr>`).join("")}</table>
   <div class="row" style="margin-top:14px"><input type="text" id="sn" placeholder="Nombre" style="max-width:170px"><input type="text" id="su" placeholder="Usuario" style="max-width:140px"><input type="text" id="sc" inputmode="tel" placeholder="Celular" style="max-width:130px"><input type="text" id="sp" placeholder="Contraseña" style="max-width:140px"><select id="sr"><option value="supervisor">Supervisor</option><option value="administrador">Administrador</option></select><button class="btn sm" data-a="sadd">＋ Agregar usuario</button></div>
   ${U.uerr?`<div class="err">${esc(U.uerr)}</div>`:""}`;
 }
@@ -211,6 +273,7 @@ async function genReport(areaId){
   U.rmsg={area:areaId,text:"Generando informe…"};render();
   try{
     await loadLibs();
+    if(!tp.b64&&REMOTE){const r=await call("tplget",{auth:U.cred,area:areaId});if(!r.ok)throw new Error(r.error||"No se pudo leer la plantilla.");tp.b64=r.b64}
     const zip=new PizZip(b64ToBin(tp.b64));
     const doc=new window.docxtemplater(zip,{paragraphLoop:true,linebreaks:true,nullGetter:()=>""});
     doc.render(reportData(per,ar));
@@ -380,7 +443,7 @@ function viewAcc(){
   <table><tr><th>ENCUESTADOS</th>${S.areas.map(a=>`<th class="c">${a.icon} ${esc(a.name.toUpperCase())}</th>`).join("")}</tr>
   ${enc.length?"":`<tr><td colspan="9" style="text-align:center;padding:16px">Agrega fichas arriba y aparecerán aquí.</td></tr>`}${enc.map(u=>`<tr><td><b>${esc(tc(fullName(u)))}</b><br><small style="color:var(--mut)">${(()=>{const p=profOf(u.email);return p?esc(p.ger)+" · Equipo "+esc(p.eq):"Gerencia y equipo: se registran al responder"})()}</small><br><small style="color:var(--mut)">ficha ${esc(u.ficha||"—")}</small></td>${S.areas.map(a=>{const on=u.acc[a.id];return `<td class="c"><button class="mk ${on?"v":"x"}" data-a="tog" data-v="${esc(u.email)}|${a.id}">${on?"✓":"✗"}</button></td>`}).join("")}</tr>`).join("")}</table>
   ${U.perr?`<div class="err">${esc(U.perr)}</div>`:""}
-  <div class="note" style="margin-left:0">El nombre se toma del padrón de fichas de arriba. En la versión real esta tabla sería una hoja de Google Sheets (o un Excel) y cualquier cambio ahí se refleja aquí.</div>`;
+  <div class="note" style="margin-left:0">El nombre se toma del padrón de fichas de arriba. ${REMOTE?"Los cambios se guardan solos en el Google Sheet.":"En la versión real esta tabla sería una hoja de Google Sheets."}</div>`;
 }
 
 /* ===== Formato de encuesta (versiones) ===== */
@@ -505,6 +568,11 @@ function render(){
 }
 function staffLogin(){
   const u=($("lu").value||"").trim().toLowerCase(),p=$("lp").value||"";
+  if(REMOTE){if(U.lbusy)return;U.lbusy=true;
+    call("login",{auth:{usr:u,pw:p}}).then(r=>{U.lbusy=false;
+      if(!r.ok){U.lerr=r.error||"Usuario o contraseña incorrectos.";return render()}
+      U.cred={usr:u,pw:p};sessionStorage.setItem("ecrf-cred",JSON.stringify(U.cred));buildStaff(r);
+      U.login=false;U.lerr="";U.panel=true;U.tab="hist";U.det=null;U.per=null;if(!r.config&&r.user.role==="administrador")save();render();scrollTo(0,0)}).catch(()=>{U.lbusy=false;U.lerr="No se pudo conectar con el servidor.";render()});return}
   const m=S.users.find(x=>x.role!=="encuestado"&&String(x.usr||"").toLowerCase()===u&&x.pw===p);
   if(!m){U.lerr="Usuario o contraseña incorrectos.";return render()}
   U.login=false;U.lerr="";U.sess=m.email;U.panel=true;U.tab="hist";U.det=null;U.per=null;render();scrollTo(0,0);
@@ -514,6 +582,17 @@ document.addEventListener("click",e=>{
   const b=e.target.closest("[data-a]");if(!b||/^(SELECT|TEXTAREA|INPUT)$/.test(b.tagName))return;
   const a=b.dataset.a,v=b.dataset.v;
   if(a==="ans"){const ar=areaByKey(b.dataset.q);(U.draft[ar.id]=U.draft[ar.id]||{})[b.dataset.q]=isNaN(v)?v:+v;U.err="";render()}
+  else if(a==="retry")boot();
+  else if(a==="ident"&&REMOTE){const d=U.draft.__datos||{},f=(d.ficha||"").trim();U.tried=true;U.err="";
+    if(!d.ger||!d.eq||!f){U.err="Complete gerencia, equipo y ficha.";return render()}
+    U.busy=true;render();
+    call("ident",{ficha:f}).then(r=>{U.busy=false;
+      if(!r.ok)U.err=r.error||"Su ficha no está habilitada para esta encuesta.";
+      else if(r.closed||!cur().open)U.err="La encuesta está cerrada en este momento.";
+      else{U.enc={email:"f"+f,ficha:f,name:r.nombre,role:"encuestado",acc:Object.fromEntries(r.acc.map(x=>[x,1]))};
+        if(!S.areas.some(x=>U.enc.acc[x.id]))U.err="Su ficha no tiene procesos asignados en esta encuesta. Consulte con el administrador.";
+        else{Object.entries(r.prior||{}).forEach(([k,v])=>{U.draft[k]=v});U.locked=true;U.step=0;U.tried=false}}
+      render();scrollTo(0,0)}).catch(()=>{U.busy=false;U.err="No se pudo conectar con el servidor. Inténtalo de nuevo.";render()})}
   else if(a==="ident"){const d=U.draft.__datos||{},u=idUser(),p=cur();U.tried=true;U.err="";
     if(!d.ger||!d.eq||!(d.ficha||"").trim())U.err="Complete gerencia, equipo y ficha.";
     else if(!u||u.role!=="encuestado")U.err="Su ficha no está habilitada para esta encuesta.";
@@ -529,6 +608,7 @@ document.addEventListener("click",e=>{
   else if(a==="lcancel"){U.login=false;U.lerr="";render()}
   else if(a==="lgo")staffLogin();
   else if(a==="enter"){const u=idUser();U.sess=u.email;U.panel=true;U.tab="hist";U.det=null;U.per=null;render();scrollTo(0,0)}
+  else if(a==="logout"&&REMOTE){sessionStorage.removeItem("ecrf-cred");location.reload()}
   else if(a==="logout"){U.locked=false;U.step=0;U.sess=null;U.panel=false;U.draft={__datos:{}};U.done=false;U.tried=false;U.err="";render();scrollTo(0,0)}
   else if(a==="introend")hideIntro();
   else if(a==="intro")playIntro();
@@ -542,7 +622,7 @@ document.addEventListener("click",e=>{
   else if(a==="det"){U.det={i:+v};U.edit=false;render()}
   else if(a==="back"){U.det=null;U.edit=false;render()}
   else if(a==="startedit"){U.edit=true;render()}
-  else if(a==="saveedit"){save();U.edit=false;render()}
+  else if(a==="saveedit"){if(REMOTE){const per=S.periods.find(p=>p.id===(U.per||cur().id))||cur(),r=per.res[U.det.i];setSv("Guardando…");call("save",{auth:U.cred,section:"resupd",data:{id:r.id,ans:r.ans}}).then(x=>setSv(x.ok?"✓ Guardado en el Google Sheet":"⚠ "+(x.error||"No se pudo guardar"))).catch(()=>setSv("⚠ Sin conexión"))}else save();U.edit=false;render()}
   else if(a==="eans"){const per=S.periods.find(p=>p.id===(U.per||cur().id))||cur();per.res[U.det.i].ans[b.dataset.q]=isNaN(v)?v:+v;render()}
   else if(a==="tog"){const [em,ar]=v.split("|"),us=S.users.find(x=>x.email===em);us.acc[ar]=us.acc[ar]?0:1;save();render()}
   else if(a==="gadd"){const n=$("gnew").value.trim();U.derr="";if(!n)U.derr="Escriba el nombre de la gerencia.";else if(S.gerencias.some(g=>g.n.toLowerCase()===n.toLowerCase()))U.derr="Esa gerencia ya existe.";else{S.gerencias.push({n,eq:[]});save();U.rf="eqin-"+(S.gerencias.length-1)}render()}
@@ -552,10 +632,10 @@ document.addEventListener("click",e=>{
   else if(a==="sarea"){const [em,ar]=v.split("|"),u=S.users.find(x=>x.email===em);u.areas=u.areas||[];u.areas=u.areas.includes(ar)?u.areas.filter(x=>x!==ar):u.areas.concat(ar);save();render()}
   else if(a==="repgo")genReport(v);
   else if(a==="tplsample"){U.rerr="";sampleTemplate().catch(e=>{U.rerr=e.message;render()})}
-  else if(a==="tpldel"){delete S.templates[v];U.rmsg=null;save();render()}
+  else if(a==="tpldel"){delete S.templates[v];if(REMOTE)call("save",{auth:U.cred,section:"tpldel",data:{area:v}});U.rmsg=null;save();render()}
   else if(a==="pdf"){exportPdf(+v)}
   else if(a==="rv"){U.rv=v;render()}
-  else if(a==="rdel"){if(!U.cdel){U.cdel=1;return render()}const per=S.periods.find(p=>p.id===(U.per||cur().id))||cur();per.res.splice(U.det.i,1);U.cdel=0;U.det=null;U.edit=false;save();render()}
+  else if(a==="rdel"){if(!U.cdel){U.cdel=1;return render()}const per=S.periods.find(p=>p.id===(U.per||cur().id))||cur();const gone=per.res.splice(U.det.i,1)[0];if(REMOTE&&gone){setSv("Guardando…");call("save",{auth:U.cred,section:"resdel",data:{id:gone.id}}).then(x=>setSv(x.ok?"✓ Guardado en el Google Sheet":"⚠ "+(x.error||"No se pudo guardar"))).catch(()=>setSv("⚠ Sin conexión"))}U.cdel=0;U.det=null;U.edit=false;save();render()}
   else if(a==="padd"){const f=$("pf").value.trim(),n=$("pn").value.trim();U.derr="";if(!/^\d+$/.test(f)||!n)U.derr="Escriba la ficha (solo números) y el nombre.";else if(S.padron.some(x=>x.ficha===f))U.derr="Esa ficha ya está en el padrón.";else{S.padron.push({ficha:f,nombre:n});syncEnc();save()}render()}
   else if(a==="pdel"){S.padron.splice(+v,1);syncEnc();save();render()}
   else if(a==="udel"){S.users=S.users.filter(x=>x.email!==v);save();render()}
@@ -593,7 +673,7 @@ document.addEventListener("change",e=>{const t=e.target;
     if(!/\.docx$/i.test(f.name))U.rerr="El archivo debe ser Word (.docx).";
     else if(f.size>2.5*1024*1024)U.rerr="La plantilla pesa más de 2.5 MB; en este boceto es muy grande para guardarse.";
     if(U.rerr)return render();
-    f.arrayBuffer().then(buf=>{S.templates=S.templates||{};S.templates[t.dataset.v]={name:f.name,b64:bufToB64(buf),ts:new Date().toISOString()};U.rmsg=null;save();render()}).catch(()=>{U.rerr="No se pudo leer el archivo.";render()})}
+    f.arrayBuffer().then(buf=>{S.templates=S.templates||{};S.templates[t.dataset.v]={name:f.name,b64:bufToB64(buf),ts:new Date().toISOString()};U.rmsg=null;if(REMOTE){const tp=S.templates[t.dataset.v];return call("save",{auth:U.cred,section:"tplset",data:{area:t.dataset.v,name:tp.name,ts:tp.ts,b64:tp.b64}}).then(x=>{if(!x.ok){delete S.templates[t.dataset.v];U.rerr=x.error||"No se pudo subir la plantilla."}render()})}save();render()}).catch(()=>{U.rerr="No se pudo leer el archivo.";render()})}
   else if(t.dataset.a==="urole"){const u=S.users.find(x=>x.email===t.dataset.v);if(u&&!(u.email===U.sess)){u.role=t.value;save()}render()}
   else if(t.dataset.a==="cuar"){U.ar=t.value;render()}
   else if(t.dataset.a==="dat"&&t.dataset.k==="ficha"){U.step=0;prefill();render()}
@@ -664,4 +744,4 @@ function playIntro(){
   stageRaf=requestAnimationFrame(loop);
 }
 
-render();
+render();if(REMOTE)boot();
