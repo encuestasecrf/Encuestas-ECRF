@@ -78,39 +78,42 @@ function contactP(as){
   const ids=as.map(a=>a.id),l=S.users.filter(u=>u.role==="supervisor"&&(u.areas||[]).some(x=>ids.includes(x))&&(u.name||"").trim());
   if(!l.length)return "";
   return `<p>De tener dudas y/o consultas respecto al llenado de la encuesta, contáctese con el responsable del proceso <b>${l.map(u=>esc(tc(u.name))+(u.cel?", al celular "+esc(u.cel):"")).join(" / ")}.</b></p>`}
+function datosH(d,u,ro,missD){
+  const dis=ro?" disabled":"";
+  return `<div class="q ${missD("ger")}"><label class="t"><span class="n">1.</span>¿ GERENCIA A LA QUE PERTENECE ?<sup>*</sup></label><div class="ctl" style="margin-top:12px;margin-left:24px"><select data-a="dat" data-k="ger"${dis}><option value="">Selecciona la respuesta</option>${S.gerencias.map(g=>`<option ${d.ger===g.n?"selected":""}>${esc(g.n)}</option>`).join("")}</select></div><div class="msg">Esta pregunta es obligatoria.</div></div>
+  <div class="q ${missD("eq")}"><label class="t"><span class="n">2.</span>INGRESE LAS INICIALES DE SU EQUIPO (equipo evaluador)<sup>*</sup></label><div class="hint">${ro?"":d.ger?"Escriba solo las iniciales de su Equipo, Ejm. ECRF":"Primero elija su gerencia"}</div><div class="ctl" style="margin-left:24px"><select data-a="dat" data-k="eq" ${d.ger&&!ro?"":"disabled"}><option value="">Selecciona la respuesta</option>${((S.gerencias.find(g=>g.n===d.ger)||{eq:[]}).eq).map(e=>`<option ${d.eq===e?"selected":""}>${esc(e)}</option>`).join("")}</select></div><div class="msg">Esta pregunta es obligatoria.</div></div>
+  <div class="q ${missD("ficha")}"><label class="t"><span class="n">3.</span>INGRESE SU N° DE FICHA<sup>*</sup></label><div class="hint">${ro?"":"Escriba solo los números de su ficha, Ejm. 15481"}</div><div class="ctl" style="margin-left:24px"><input type="text" inputmode="numeric" data-num="1" data-a="dat" data-k="ficha" value="${esc(d.ficha||"")}" placeholder="Escriba su respuesta"${dis}></div>
+  ${!ro&&d.ficha&&!u?`<div class="err" style="margin-left:24px">Su ficha no está habilitada para esta encuesta. Verifique el número o consulte con el responsable.</div>`:""}<div class="msg">Esta pregunta es obligatoria.</div></div>`}
 function viewForm(){
   const p=cur(),d=U.draft.__datos||{},u=idUser(),enc=u&&u.role==="encuestado"?u:null;
   const as=enc?S.areas.filter(a=>enc.acc[a.id]):[];
   if(U.done)return `<h1 class="ttl">Gracias por su respuesta</h1><p>Su encuesta del periodo <b>${esc(p.label)}</b> fue registrada.</p><p><button class="btn" data-a="redo">Enviar otra respuesta</button></p>`;
-  const shown=as.length?as:[S.areas[0]];
+  const locked=!!(U.locked&&enc&&p.open&&as.length);
   const missD=k=>U.tried&&!(d[k]||"").trim()?"miss":"";
   const hoy=new Date(),fh=`${hoy.getDate()}/${hoy.getMonth()+1}/${hoy.getFullYear()}`;
-  let h=`<h1 class="ttl">${esc(shown[0].proc)}</h1>
-  <div class="intro"><p><b>Equipo evaluado:</b> ${esc(S.formato.equipo)} &nbsp;·&nbsp; <b>Fecha:</b> ${fh}</p>
-  <p><b>Proceso evaluado:</b><br>${shown.map(a=>"• "+descHTML(a)).join("<br>")}</p>
-  <p><b>Indicaciones:</b><br>Para el proceso seleccionado, califique cada criterio utilizando la siguiente escala:</p>
-  <div class="scalebox">${BANDS.map(b=>`<span>${b[1]} = ${b[0]}</span>`).join("")}</div>
-  ${contactP(shown)}</div>
-  <div class="q ${missD("ger")}"><label class="t"><span class="n">1.</span>¿ GERENCIA A LA QUE PERTENECE ?<sup>*</sup></label><div class="ctl" style="margin-top:12px;margin-left:24px"><select data-a="dat" data-k="ger"><option value="">Selecciona la respuesta</option>${S.gerencias.map(g=>`<option ${d.ger===g.n?"selected":""}>${esc(g.n)}</option>`).join("")}</select></div><div class="msg">Esta pregunta es obligatoria.</div></div>
-  <div class="q ${missD("eq")}"><label class="t"><span class="n">2.</span>INGRESE LAS INICIALES DE SU EQUIPO (equipo evaluador)<sup>*</sup></label><div class="hint">${d.ger?"Escriba solo las iniciales de su Equipo, Ejm. ECRF":"Primero elija su gerencia"}</div><div class="ctl" style="margin-left:24px"><select data-a="dat" data-k="eq" ${d.ger?"":"disabled"}><option value="">Selecciona la respuesta</option>${((S.gerencias.find(g=>g.n===d.ger)||{eq:[]}).eq).map(e=>`<option ${d.eq===e?"selected":""}>${esc(e)}</option>`).join("")}</select></div><div class="msg">Esta pregunta es obligatoria.</div></div>
-  <div class="q ${missD("ficha")}"><label class="t"><span class="n">3.</span>INGRESE SU N° DE FICHA<sup>*</sup></label><div class="hint">Escriba solo los números de su ficha, Ejm. 15481</div><div class="ctl" style="margin-left:24px"><input type="text" inputmode="numeric" data-num="1" data-a="dat" data-k="ficha" value="${esc(d.ficha||"")}" placeholder="Escriba su respuesta"></div>
-  ${d.ficha&&!u?`<div class="err" style="margin-left:24px">Su ficha no está habilitada para esta encuesta. Verifique el número o consulte con el responsable.</div>`:""}<div class="msg">Esta pregunta es obligatoria.</div></div>`;
-  if(!u){
-    let n=3;const a0=S.areas[0],dr=U.draft[a0.id]||{};
-    a0.qs.forEach(q=>{n++;h+=qHTML(q,dr,false,n)});
-    h+=`${U.err?`<div class="err">${esc(U.err)}</div>`:""}<p style="margin-top:34px"><button class="btn" data-a="submit">Enviar</button></p>`;
-  }
-  if(enc){
-    if(!p.open)h+=`<div class="note">La encuesta está cerrada en este momento.</div>`;
-    else if(!as.length)h+=`<div class="note">Su ficha no tiene áreas asignadas en esta encuesta. Consulte con el administrador.</div>`;
-    else{
-      h+=`<div class="wel">👋 ¡Bienvenido(a), ${esc(tc(enc.name))}!</div>`;
-      let n=3;
-      as.forEach((a,k)=>{const dr=U.draft[a.id]||{};
-        if(k>0)h+=`<h2 class="sub">${esc(a.proc||a.name)}</h2><p style="margin:0 0 -20px"><b>Proceso evaluado:</b> ${descHTML(a)}</p>`;
-        a.qs.forEach(q=>{n++;h+=qHTML(q,dr,false,n)})});
-      h+=`${U.err?`<div class="err">${esc(U.err)}</div>`:""}<p style="margin-top:34px"><button class="btn" data-a="submit">Enviar</button></p>`;
-    }
+  let h="";
+  if(!locked){
+    const okI=d.ger&&d.eq&&(d.ficha||"").trim();
+    h=`<h1 class="ttl">${esc(S.formato.titulo||"ENCUESTA DE SATISFACCIÓN")}</h1>
+    <div class="intro"><p>Estimado Cliente,</p><p>Como parte de la medición del <b>GRADO DE SATISFACCIÓN DE NUESTROS CLIENTES INTERNOS</b>, agradeceríamos su apoyo en el llenado de esta breve encuesta. Primero identifíquese: según su ficha, se cargarán los procesos que le corresponde evaluar.</p></div>
+    ${datosH(d,u,false,missD)}
+    ${enc&&!p.open?`<div class="note">La encuesta está cerrada en este momento.</div>`:""}${enc&&p.open&&!as.length?`<div class="note">Su ficha no tiene procesos asignados en esta encuesta. Consulte con el administrador.</div>`:""}
+    ${U.err?`<div class="err">${esc(U.err)}</div>`:""}<p style="margin-top:34px"><button class="btn" data-a="ident" ${okI?"":"disabled"}>Siguiente ›</button></p>`;
+  }else{
+    const stepN=Math.min(U.step||0,as.length-1),a=as[stepN],dr=U.draft[a.id]||{},last=stepN===as.length-1;
+    h=`<h1 class="ttl">${esc(a.proc)}</h1>
+    <div class="intro"><p><b>Equipo evaluado:</b> ${esc(S.formato.equipo)} &nbsp;·&nbsp; <b>Fecha:</b> ${fh}</p>
+    <p><b>Proceso evaluado:</b><br>• ${descHTML(a)}</p>
+    <p><b>Indicaciones:</b><br>Para el proceso seleccionado, califique cada criterio utilizando la siguiente escala:</p>
+    <div class="scalebox">${BANDS.map(b=>`<span>${b[1]} = ${b[0]}</span>`).join("")}</div>
+    ${contactP([a])}</div>
+    <div class="wel">👋 ¡Bienvenido(a), ${esc(tc(enc.name))}!</div>
+    ${datosH(d,enc,true,()=>"")}`;
+    let n=3;
+    if(as.length>1)h+=`<div class="stepbar"><b>Proceso ${stepN+1} de ${as.length}</b><span><i style="width:${Math.round((stepN+1)/as.length*100)}%"></i></span></div>`;
+    a.qs.forEach(q=>{n++;h+=qHTML(q,dr,false,n)});
+    const okA=a.qs.every(q=>!q.req||(q.type==="matrix"?q.rows.every((_,i)=>dr[q.id+"_"+i]):dr[q.id]));
+    h+=`${U.err?`<div class="err">${esc(U.err)}</div>`:""}<p class="row" style="margin-top:34px"><button class="btn ghost" data-a="${stepN>0?"prev":"unlock"}">‹ ${stepN>0?"Anterior":"Cambiar ficha"}</button>${last?`<button class="btn" data-a="submit">Enviar</button>`:`<button class="btn" data-a="next" ${okA?"":"disabled"}>Siguiente ›</button>`}</p>${!last&&!okA?`<div class="hint">El botón “Siguiente” se habilita al responder todos los criterios de este proceso.</div>`:""}`;
   }
   h+=`<details class="note" style="margin-left:0;margin-top:50px"><summary><b>Fichas de prueba (solo en este boceto)</b></summary>${S.users.filter(x=>x.role==="encuestado").map(x=>`<div>${esc(tc(x.name))} · ficha <b>${esc(x.ficha)}</b></div>`).join("")}<div style="margin-top:6px">Supervisor: <b>supervisor</b> / <b>Super2026</b> (también luis / Luis2026 y gustavo / Gustavo2026) · Administrador: <b>admin</b> / <b>Admin2026</b> (botón de arriba a la derecha)</div></details>`;
   return h;
@@ -511,13 +514,22 @@ document.addEventListener("click",e=>{
   const b=e.target.closest("[data-a]");if(!b||/^(SELECT|TEXTAREA|INPUT)$/.test(b.tagName))return;
   const a=b.dataset.a,v=b.dataset.v;
   if(a==="ans"){const ar=areaByKey(b.dataset.q);(U.draft[ar.id]=U.draft[ar.id]||{})[b.dataset.q]=isNaN(v)?v:+v;U.err="";render()}
+  else if(a==="ident"){const d=U.draft.__datos||{},u=idUser(),p=cur();U.tried=true;U.err="";
+    if(!d.ger||!d.eq||!(d.ficha||"").trim())U.err="Complete gerencia, equipo y ficha.";
+    else if(!u||u.role!=="encuestado")U.err="Su ficha no está habilitada para esta encuesta.";
+    else if(!p.open)U.err="La encuesta está cerrada en este momento.";
+    else if(!S.areas.some(x=>u.acc[x.id]))U.err="Su ficha no tiene procesos asignados. Consulte con el administrador.";
+    if(!U.err){U.locked=true;U.step=0;U.tried=false;prefill()}render();scrollTo(0,0)}
+  else if(a==="unlock"){U.locked=false;U.err="";render();scrollTo(0,0)}
+  else if(a==="next"){U.step=(U.step||0)+1;U.err="";U.tried=false;render();scrollTo(0,0)}
+  else if(a==="prev"){U.step=Math.max(0,(U.step||0)-1);U.err="";render();scrollTo(0,0)}
   else if(a==="submit")submitForm();
-  else if(a==="redo"){U.draft={__datos:{}};U.done=false;U.tried=false;U.err="";render();scrollTo(0,0)}
+  else if(a==="redo"){U.locked=false;U.step=0;U.draft={__datos:{}};U.done=false;U.tried=false;U.err="";render();scrollTo(0,0)}
   else if(a==="stafflogin"){U.login=true;U.lerr="";U.focus=1;render()}
   else if(a==="lcancel"){U.login=false;U.lerr="";render()}
   else if(a==="lgo")staffLogin();
   else if(a==="enter"){const u=idUser();U.sess=u.email;U.panel=true;U.tab="hist";U.det=null;U.per=null;render();scrollTo(0,0)}
-  else if(a==="logout"){U.sess=null;U.panel=false;U.draft={__datos:{}};U.done=false;U.tried=false;U.err="";render();scrollTo(0,0)}
+  else if(a==="logout"){U.locked=false;U.step=0;U.sess=null;U.panel=false;U.draft={__datos:{}};U.done=false;U.tried=false;U.err="";render();scrollTo(0,0)}
   else if(a==="introend")hideIntro();
   else if(a==="intro")playIntro();
   else if(a==="xls")downloadXls();
@@ -559,7 +571,7 @@ document.addEventListener("click",e=>{
 document.addEventListener("input",e=>{
   const t=e.target;if(t.dataset&&t.dataset.num&&/\D/.test(t.value)){const p=t.selectionStart-(t.value.length-t.value.replace(/\D/g,"").length);t.value=t.value.replace(/\D/g,"");try{t.setSelectionRange(p,p)}catch(_){}}
   const a=t.dataset.a;if(!a)return;
-  if(a==="dat"){const d=(U.draft.__datos=U.draft.__datos||{});d[t.dataset.k]=t.value;if(t.dataset.k==="ger"){d.eq="";render()}}
+  if(a==="dat"){const d=(U.draft.__datos=U.draft.__datos||{});d[t.dataset.k]=t.value;if(t.dataset.k==="ger"){d.eq="";render()}else if(t.dataset.k==="eq")render()}
   else if(a==="gers"){S.gerencias=t.value.split("\n").map(l=>l.trim()).filter(Boolean).map(l=>{const k=l.indexOf(":");return k<0?{n:l,eq:[]}:{n:l.slice(0,k).trim(),eq:l.slice(k+1).split(",").map(x=>x.trim()).filter(Boolean)}});save()}
   else if(a==="fmt"){S.formato[t.dataset.k]=t.value;const fa=fvAct();if(fa)fa.fmt={...S.formato};save()}
   else if(a==="pbold"||a==="ptext"){area(t.dataset.v)[a]=t.value;save()}
@@ -584,7 +596,7 @@ document.addEventListener("change",e=>{const t=e.target;
     f.arrayBuffer().then(buf=>{S.templates=S.templates||{};S.templates[t.dataset.v]={name:f.name,b64:bufToB64(buf),ts:new Date().toISOString()};U.rmsg=null;save();render()}).catch(()=>{U.rerr="No se pudo leer el archivo.";render()})}
   else if(t.dataset.a==="urole"){const u=S.users.find(x=>x.email===t.dataset.v);if(u&&!(u.email===U.sess)){u.role=t.value;save()}render()}
   else if(t.dataset.a==="cuar"){U.ar=t.value;render()}
-  else if(t.dataset.a==="dat"&&t.dataset.k==="ficha"){prefill();render()}
+  else if(t.dataset.a==="dat"&&t.dataset.k==="ficha"){U.step=0;prefill();render()}
 });
 document.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.dataset&&e.target.dataset.a==="eqin"){e.preventDefault();addEq(+e.target.dataset.v);return}
   if(e.key==="Enter"&&e.target.id==="gnew"){e.preventDefault();document.querySelector("[data-a=gadd]").click();return}

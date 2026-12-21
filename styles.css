@@ -67,6 +67,8 @@ table.cu{min-width:900px;font-size:13px}table.cu th{background:#4472C4;color:#ff
 .gnew{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:16px;border:2px dashed #b8d3ea;border-radius:8px;background:#f7fbff}
 .usrbtn{background:none;border:0;padding:2px;cursor:pointer;color:#201f1e;border-radius:50%;line-height:0}.usrbtn:hover{color:var(--blue)}.usrbtn:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .panelw input[data-k=name]{min-width:230px}.panelw input[data-k=cel]{min-width:120px}
+.stepbar{display:flex;align-items:center;gap:12px;margin:8px 0 18px;font-size:13px}.stepbar span{flex:1;height:6px;background:#e1e1e1;border-radius:4px;overflow:hidden}.stepbar i{display:block;height:100%;background:#0f6cbd}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
 .scalebox{display:flex;flex-wrap:wrap;border:1px solid #9bb7d4;background:#eaf3fb;margin:6px 0 14px}.scalebox span{flex:1;min-width:130px;text-align:center;padding:7px 6px;border-right:1px solid #9bb7d4;font-size:13px}.scalebox span:last-child{border-right:0}
 table.mx td.mq b{font-weight:800}
 .nav{display:flex;justify-content:space-between;margin-top:18px}
