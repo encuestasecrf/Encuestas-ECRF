@@ -64,19 +64,19 @@ S.oldAreas=S.oldAreas||[];applyBandsOnly();syncEnc();
 let lastSec={},saveT=null,saving=false;
 const setSv=t=>{const e=document.getElementById("svst");if(e)e.textContent=t;U.sv=t};
 function secData(){
-  const enc=S.users.filter(u=>u.role==="encuestado"),acc={};
+  const enc=S.users.filter(u=>u.role==="encuestado"&&!u.ex),acc={};
   enc.forEach(u=>{acc[u.ficha]=Object.keys(u.acc||{}).filter(k=>u.acc[k])});
   return {padron:{padron:S.padron,acc},gerencias:S.gerencias,
     users:S.users.filter(u=>u.role!=="encuestado").map(u=>({id:u.id0||u.usr,usr:u.usr,pw:u.pw||"",name:u.name,role:u.role,cel:u.cel||"",areas:u.areas||[]})),
     config:{areas:S.areas,oldAreas:S.oldAreas,formatos:S.formatos,fvAct:S.fvAct,formato:S.formato},
-    periods:S.periods.map(p=>({id:p.id,label:p.label,open:p.open})),vigencia:S.vigencia}}
+    vigencia:S.vigencia}}
 function save(){
   if(!REMOTE){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}return}
   if(!U.cred)return;clearTimeout(saveT);setSv("Guardando…");saveT=setTimeout(pushSections,600)}
 async function pushSections(){
   if(saving){saveT=setTimeout(pushSections,400);return}
   const me=S.users.find(u=>u.email===U.sess);if(!me)return;
-  const adm=me.role==="administrador",allow=adm?["padron","gerencias","users","config","periods","vigencia"]:["padron","config"];
+  const adm=me.role==="administrador",allow=adm?["padron","gerencias","users","config","vigencia"]:["padron","config"];
   const d=secData();saving=true;
   try{
     for(const sec of allow){
@@ -91,9 +91,12 @@ function buildStaff(r){
   S.users=r.users.map(x=>({email:"s_"+x.usr,id0:x.usr,usr:x.usr,pw:"",name:x.name,role:x.role,cel:x.cel,areas:x.areas,acc:{}}));
   S.padron=r.padron;S.gerencias=r.gerencias;S.vigencia=r.vigencia||[];U.vig=null;
   const c=r.config;if(c){S.areas=c.areas;S.oldAreas=c.oldAreas||[];S.formatos=c.formatos;S.fvAct=c.fvAct;S.formato=c.formato;applyBandsOnly()}
-  S.periods=r.periods.map(p=>{const q={id:p.id,label:p.label,open:p.open,prof:{},res:[]};p.res.forEach(x=>{const em="f"+x.ficha;q.res.push({id:x.id,email:em,area:x.area,ans:x.ans,ts:x.ts});q.prof[em]={ger:x.ger,eq:x.eq,ficha:x.ficha}});return q});
+  const ghosts={},inPad=new Set(r.padron.map(p=>String(p.ficha)));
+  S.periods=r.periods.map(p=>{const q={id:p.id,label:p.label,open:p.open,prof:{},res:[]};p.res.forEach(x=>{const em="f"+x.ficha;q.res.push({id:x.id,email:em,area:x.area,ans:x.ans,ts:x.ts});q.prof[em]={ger:x.ger,eq:x.eq,ficha:x.ficha,nombre:x.nombre};if(!inPad.has(String(x.ficha)))ghosts[x.ficha]=x.nombre});return q});
+  if(!S.periods.length)S.periods=[{id:"p0",label:"Sin rondas",open:false,prof:{},res:[]}];
   S.templates=Object.fromEntries(Object.entries(r.tpl||{}).map(([k,v])=>[k,{name:v.name,ts:v.ts}]));
   S.padron.forEach(p=>{const u={email:"f"+p.ficha,ficha:p.ficha,name:p.nombre,role:"encuestado",acc:Object.fromEntries(S.areas.map(a=>[a.id,0]))};(r.acc[p.ficha]||[]).forEach(id=>u.acc[id]=1);S.users.push(u)});
+  Object.entries(ghosts).forEach(([f,n])=>S.users.push({email:"f"+f,ficha:f,name:n,role:"encuestado",acc:{},ex:true}));
   const d=secData();lastSec={};Object.keys(d).forEach(k=>lastSec[k]=JSON.stringify(d[k]));
   if(!c)delete lastSec.config;
   U.sess="s_"+r.user.usr}
@@ -121,10 +124,12 @@ const NB=()=>BANDS.length||5;
 const bandOf=v=>v?BANDS[Math.min(NB(),Math.max(1,Math.round(v)))-1][0]:"";
 const tc=t=>String(t||"").toLowerCase().replace(/(^|\s)\S/g,c=>c.toUpperCase());
 function syncEnc(){
+  {const fs0=new Set(S.padron.map(p=>String(p.ficha)));S.users.forEach(u=>{if(u.role==="encuestado"&&u.ex&&fs0.has(String(u.ficha))){u.ex=false;u.acc=Object.fromEntries(S.areas.map(a=>[a.id,0]))}})}
   const have=new Set(S.users.filter(u=>u.ficha).map(u=>String(u.ficha)));
   S.padron.forEach(p=>{const f=String(p.ficha);if(!have.has(f)){S.users.push({email:"f"+f,ficha:f,name:p.nombre,role:"encuestado",acc:Object.fromEntries(S.areas.map(a=>[a.id,0]))});have.add(f)}});
   const fs=new Set(S.padron.map(p=>String(p.ficha)));
   S.users=S.users.filter(u=>u.role!=="encuestado"||fs.has(String(u.ficha))||S.periods.some(p=>p.res.some(r=>r.email===u.email)));
+  S.users.forEach(u=>{if(u.role==="encuestado"&&!fs.has(String(u.ficha))){u.ex=true;u.acc={}}});
 }
 const fullName=u=>((S.padron||[]).find(p=>String(p.ficha)===String(u.ficha))||{}).nombre||u.name;
 const nm=e=>{const u=S.users.find(x=>x.email===e);return u?fullName(u):e};
@@ -400,7 +405,7 @@ async function exportPdf(idx){
     box(X,45,45,9);box(60,45,70,9);box(130,45,25,9);box(155,45,40,9);box(X,54,45,7);box(60,54,135,7);
     T("EQUIPO EVALUADO:",37.5,50.5,{b:1,s:8,a:"center"});wrapC(F.equipo||"",95,48.6,66,{s:8,a:"center"});
     T("FECHA:",142.5,50.5,{b:1,s:8,a:"center"});T(fmtDate(r.ts),175,50.5,{s:8,a:"center"});
-    T("EQUIPO EVALUADOR:",37.5,58.8,{b:1,s:8,a:"center"});T([pf.eq,pf.ger].filter(Boolean).join(" - "),62,58.8,{s:8});
+    T("EQUIPO EVALUADOR:",37.5,58.8,{b:1,s:8,a:"center"});T([pf.eq,pf.ger].filter(Boolean).join(" - ")+" ("+tc(nm(r.email))+")",62,58.8,{s:8});
     /* proceso */
     let y=69;T("PROCESO EVALUADO:",X,y,{b:1,s:9});y+=6;
     S.areas.forEach(a=>{doc.circle(X+6,y-1.2,1.7,"S");if(a.id===ar.id){doc.setFillColor(0);doc.circle(X+6,y-1.2,1,"F")}
@@ -475,7 +480,7 @@ function viewHist(adm){
   const rows=per.res.map((r,i)=>{const a=area(r.area),v=avg([r]);return `<tr><td><b>${esc(nm(r.email))}</b>${(per.prof||{})[r.email]?`<br><small style="color:var(--mut)">${esc(per.prof[r.email].eq)} · ficha ${esc(per.prof[r.email].ficha)}</small>`:""}</td><td>${a?a.icon+" "+esc(a.name):esc(r.area)}</td><td class="c">${v?v.toFixed(1)+" / 5 · "+bandOf(v):"—"}</td><td>${esc(r.ts)}</td><td style="white-space:nowrap"><button class="btn ghost sm" data-a="det" data-v="${i}">${adm?"Ver / editar":"Ver"}</button> <button class="btn ghost sm" data-a="pdf" data-v="${i}">⬇ Exportar PDF</button></td></tr>`}).join("");
   return `<div class="row"><label style="font-weight:700">Periodo:</label>
   <select style="max-width:240px" data-a="per">${S.periods.slice().reverse().map(p=>`<option value="${p.id}" ${p.id===per.id?"selected":""}>${esc(p.label)}${p.open?" (abierta)":""}</option>`).join("")}</select>
-  ${adm&&per.open?`<button class="btn sm" data-a="newper" style="margin-left:auto">＋ Nueva ronda</button>`:""}</div>
+  ${adm&&per.open&&!REMOTE?`<button class="btn sm" data-a="newper" style="margin-left:auto">＋ Nueva ronda</button>`:""}</div>
   <div class="stats"><div class="stat"><small>PROMEDIO GENERAL</small><b>${tot?tot.toFixed(1):"—"}</b><small>sobre ${NB()}</small></div>
   <div class="stat"><small>PARTICIPACIÓN</small><b>${per.res.length}/${esperadas}</b><small>áreas respondidas</small></div>
   <div class="stat"><small>ESTADO</small><b style="font-size:20px">${per.open?"Abierta":"Cerrada"}</b></div></div>
@@ -493,7 +498,7 @@ function viewDetail(adm){
   <div class="nav"><span></span>${adm?`<span class="row">${U.edit?`<button class="btn" data-a="saveedit">Guardar cambios</button>`:`<button class="btn" data-a="startedit">✏️ Editar respuestas</button>`}<button class="btn red" data-a="rdel">${U.cdel?"¿Seguro? Eliminar respuesta":"🗑 Eliminar respuesta"}</button></span>`:""}</div>`;
 }
 function viewAcc(){
-  const enc=S.users.filter(u=>u.role==="encuestado");
+  const enc=S.users.filter(u=>u.role==="encuestado"&&!u.ex);
   return viewPadron()+`<h3 style="margin:28px 0 4px">Acceso por proceso</h3><p class="lead" style="margin-top:0">Aquí aparece automáticamente cada persona que registres arriba en “Fichas con sus nombres”. Equivale al Excel: <b>✓</b> = tiene acceso a esa área, <b>✗</b> = no. El encuestado solo recorre las áreas con ✓ y la encuesta termina al acabar la última.</p>
   <table><tr><th>ENCUESTADOS</th>${S.areas.map(a=>`<th class="c">${a.icon} ${esc(a.name.toUpperCase())}</th>`).join("")}</tr>
   ${enc.length?"":`<tr><td colspan="9" style="text-align:center;padding:16px">Agrega fichas arriba y aparecerán aquí.</td></tr>`}${enc.map(u=>`<tr><td><b>${esc(tc(fullName(u)))}</b><br><small style="color:var(--mut)">${(()=>{const p=profOf(u.email);return p?esc(p.ger)+" · Equipo "+esc(p.eq):"Gerencia y equipo: se registran al responder"})()}</small><br><small style="color:var(--mut)">ficha ${esc(u.ficha||"—")}</small></td>${S.areas.map(a=>{const on=u.acc[a.id];return `<td class="c"><button class="mk ${on?"v":"x"}" data-a="tog" data-v="${esc(u.email)}|${a.id}">${on?"✓":"✗"}</button></td>`}).join("")}</tr>`).join("")}</table>
@@ -646,7 +651,9 @@ document.addEventListener("click",e=>{
       else if(!r.ok)U.err=r.error||"Su ficha no está habilitada para esta encuesta.";
       else if(r.closed||!cur().open)U.err="La encuesta está cerrada en este momento.";
       else{U.enc={email:"f"+f,ficha:f,name:r.nombre,role:"encuestado",acc:Object.fromEntries(r.acc.map(x=>[x,1]))};
-        if(!S.areas.some(x=>U.enc.acc[x.id]))U.err="Su ficha no tiene procesos asignados en esta encuesta. Consulte con el administrador.";
+        (r.done||[]).forEach(k=>{U.enc.acc[k]=0});
+        if(!r.acc.length)U.err="Su ficha no tiene procesos asignados en esta encuesta. Consulte con el administrador.";
+        else if(!S.areas.some(x=>U.enc.acc[x.id]))U.err="Usted ya registró su respuesta en esta ronda de la encuesta. Solo se permite una respuesta por persona. Si necesita corregirla, comuníquese con el administrador.";
         else{Object.entries(r.prior||{}).forEach(([k,v])=>{U.draft[k]=v});U.locked=true;U.step=0;U.tried=false}}
       render();scrollTo(0,0)}).catch(()=>{U.busy=false;U.err="No se pudo conectar con el servidor. Inténtalo de nuevo.";render()})}
   else if(a==="ident"){const d=U.draft.__datos||{},u=idUser(),p=cur();U.tried=true;U.err="";
