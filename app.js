@@ -37,11 +37,28 @@ const API=String(window.ECRF_API||"").trim(),REMOTE=!!API;
 async function call(action,payload){
   const r=await fetch(API,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action,...payload})});
   if(!r.ok)throw new Error("No se pudo conectar con el servidor.");return r.json()}
-function cleanSeed(){const s=seed();s.padron=[];s.users=[];s.gerencias=[];s.templates={};s.periods=[{id:"p0",label:"",open:false,prof:{},res:[]}];return s}
+function cleanSeed(){const s=seed();s.vigencia=[];s.padron=[];s.users=[];s.gerencias=[];s.templates={};s.periods=[{id:"p0",label:"",open:false,prof:{},res:[]}];return s}
 let S;
 if(REMOTE)S=cleanSeed();else{try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 if(!S||!S.areas||!S.padron)S=seed();}
 S.templates=S.templates||{};S.formato=S.formato||{...FORMATO};
+const todayS=()=>new Date(Date.now()-5*3600e3).toISOString().slice(0,10);
+const addDays=(d,n)=>new Date(new Date(d+"T00:00:00Z").getTime()+n*864e5).toISOString().slice(0,10);
+if(!S.vigencia)S.vigencia=REMOTE?[]:[{d:todayS(),h:addDays(todayS(),60),l:"Ronda de prueba"}];
+const MESES=["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+const fmtD=d=>{const m=String(d||"").match(/^(\d{4})-(\d{2})-(\d{2})$/);return m?(+m[3])+" de "+MESES[+m[2]-1]+" de "+m[1]:""};
+function vigInfo(){
+  if(REMOTE&&U.vig)return U.vig;
+  const hoy=todayS(),rg=(S.vigencia||[]).filter(x=>x.d&&x.h);let activa=false,prox="";
+  rg.forEach(x=>{if(x.d<=hoy&&hoy<=x.h)activa=true;else if(x.d>hoy&&(!prox||x.d<prox))prox=x.d});
+  return {activa,hoy,proxima:prox,hayRangos:rg.length>0}}
+function expiredHTML(){
+  const v=vigInfo(),t=v.hayRangos?"LA ENCUESTA HA EXPIRADO":"LA ENCUESTA ESTÁ INACTIVA";
+  const sub=v.hayRangos?(v.proxima?`Volverá a estar disponible el ${fmtD(v.proxima)}.`:"El plazo para responderla ya finalizó."):"Por el momento no hay un plazo habilitado para responderla.";
+  return `<div style="text-align:center;padding:70px 10px 40px"><div style="font-size:72px">⏰</div>
+  <h1 style="font-size:clamp(30px,6vw,54px);margin:14px 0 10px;color:#b03a2e;letter-spacing:.5px">${t}</h1>
+  <p style="font-size:20px;color:#444;margin:0 0 8px">${sub}</p>
+  <p style="color:#777">Si necesita responderla, comuníquese con el equipo ECRF.</p></div>`}
 if(!S.formatos||!S.formatos.length){S.formatos=[makeFormatoFromState()];S.fvAct=S.formatos[0].id}
 S.oldAreas=S.oldAreas||[];applyBandsOnly();syncEnc();
 let lastSec={},saveT=null,saving=false;
@@ -52,14 +69,14 @@ function secData(){
   return {padron:{padron:S.padron,acc},gerencias:S.gerencias,
     users:S.users.filter(u=>u.role!=="encuestado").map(u=>({id:u.id0||u.usr,usr:u.usr,pw:u.pw||"",name:u.name,role:u.role,cel:u.cel||"",areas:u.areas||[]})),
     config:{areas:S.areas,oldAreas:S.oldAreas,formatos:S.formatos,fvAct:S.fvAct,formato:S.formato},
-    periods:S.periods.map(p=>({id:p.id,label:p.label,open:p.open}))}}
+    periods:S.periods.map(p=>({id:p.id,label:p.label,open:p.open})),vigencia:S.vigencia}}
 function save(){
   if(!REMOTE){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}return}
   if(!U.cred)return;clearTimeout(saveT);setSv("Guardando…");saveT=setTimeout(pushSections,600)}
 async function pushSections(){
   if(saving){saveT=setTimeout(pushSections,400);return}
   const me=S.users.find(u=>u.email===U.sess);if(!me)return;
-  const adm=me.role==="administrador",allow=adm?["padron","gerencias","users","config","periods"]:["padron","config"];
+  const adm=me.role==="administrador",allow=adm?["padron","gerencias","users","config","periods","vigencia"]:["padron","config"];
   const d=secData();saving=true;
   try{
     for(const sec of allow){
@@ -72,7 +89,7 @@ async function pushSections(){
   saving=false}
 function buildStaff(r){
   S.users=r.users.map(x=>({email:"s_"+x.usr,id0:x.usr,usr:x.usr,pw:"",name:x.name,role:x.role,cel:x.cel,areas:x.areas,acc:{}}));
-  S.padron=r.padron;S.gerencias=r.gerencias;
+  S.padron=r.padron;S.gerencias=r.gerencias;S.vigencia=r.vigencia||[];U.vig=null;
   const c=r.config;if(c){S.areas=c.areas;S.oldAreas=c.oldAreas||[];S.formatos=c.formatos;S.fvAct=c.fvAct;S.formato=c.formato;applyBandsOnly()}
   S.periods=r.periods.map(p=>{const q={id:p.id,label:p.label,open:p.open,prof:{},res:[]};p.res.forEach(x=>{const em="f"+x.ficha;q.res.push({id:x.id,email:em,area:x.area,ans:x.ans,ts:x.ts});q.prof[em]={ger:x.ger,eq:x.eq,ficha:x.ficha}});return q});
   S.templates=Object.fromEntries(Object.entries(r.tpl||{}).map(([k,v])=>[k,{name:v.name,ts:v.ts}]));
@@ -82,7 +99,7 @@ function buildStaff(r){
   U.sess="s_"+r.user.usr}
 function applyPub(r){
   if(!r.empty){S.areas=r.config.areas;S.oldAreas=[];S.formato={...FORMATO,...(r.config.formato||{})};if(r.config.bands)BANDS=r.config.bands}
-  S.gerencias=r.gerencias;
+  S.gerencias=r.gerencias;U.vig=r.vig||null;
   S.periods=[{id:r.period?r.period.id:"p0",label:r.period?r.period.label:"",open:!!(r.period&&r.period.open),prof:{},res:[]}];
   S.users=(r.contacts||[]).map((c,i)=>({email:"c"+i,role:"supervisor",name:c.name,cel:c.cel,areas:c.areas,acc:{}}))}
 async function boot(){
@@ -143,6 +160,7 @@ function datosH(d,u,ro,missD){
 function viewForm(){
   if(U.loading)return `<p style="margin-top:40px">Cargando…</p>`;
   if(U.bootErr)return `<div class="err">${esc(U.bootErr)}</div><p><button class="btn" data-a="retry">Reintentar</button></p>`;
+  if(!vigInfo().activa)return expiredHTML();
   const p=cur(),d=U.draft.__datos||{},u=idUser(),enc=u&&u.role==="encuestado"?u:null;
   const as=enc?S.areas.filter(a=>enc.acc[a.id]):[];
   if(U.done)return `<h1 class="ttl">Gracias por su respuesta</h1><p>Su encuesta del periodo <b>${esc(p.label)}</b> fue registrada.</p><p><button class="btn" data-a="redo">Enviar otra respuesta</button></p>`;
@@ -165,9 +183,8 @@ function viewForm(){
     <p><b>Indicaciones:</b><br>Para el proceso seleccionado, califique cada criterio utilizando la siguiente escala:</p>
     <div class="scalebox">${BANDS.map(b=>`<span>${b[1]} = ${b[0]}</span>`).join("")}</div>
     ${contactP([a])}</div>
-    <div class="wel">👋 ¡Bienvenido(a), ${esc(tc(enc.name))}!</div>
-    ${datosH(d,enc,true,()=>"")}`;
-    let n=3;
+    <div class="wel">👋 ¡Bienvenido(a), ${esc(tc(enc.name))}!</div>`;
+    let n=0;
     if(as.length>1)h+=`<div class="stepbar"><b>Proceso ${stepN+1} de ${as.length}</b><span><i style="width:${Math.round((stepN+1)/as.length*100)}%"></i></span></div>`;
     a.qs.forEach(q=>{n++;h+=qHTML(q,dr,false,n)});
     const okA=a.qs.every(q=>!q.req||(q.type==="matrix"?q.rows.every((_,i)=>dr[q.id+"_"+i]):dr[q.id]));
@@ -198,7 +215,7 @@ function prefill(){
 /* ===== Supervisor / Admin ===== */
 function viewStaff(){
   const adm=user().role==="administrador";
-  let tabs=[["form","📝 Formulario"]].concat(adm?[["dom","🏢 Dominios"]]:[]).concat([["pers","👥 Personal encuestado"],["hist","📚 Resultados e histórico"],["report","📄 Generar informe"]]).concat(adm?[["users","🔑 Usuarios ECRF"],["fmt","📑 Formato de Encuesta"],["edit","✏️ Edición"]]:[]);
+  let tabs=[["form","📝 Formulario"]].concat(adm?[["dom","🏢 Dominios"]]:[]).concat([["pers","👥 Personal encuestado"],["hist","📚 Resultados e histórico"],["pend","⏳ Formularios pendientes"],["report","📄 Generar informe"]]).concat(adm?[["vig","📅 Vigencia"],["users","🔑 Usuarios ECRF"],["fmt","📑 Formato de Encuesta"],["edit","✏️ Edición"]]:[]);
   let nn=0;
   if(!tabs.some(t=>t[0]===U.tab))U.tab="hist";
   let body="";
@@ -206,6 +223,8 @@ function viewStaff(){
   else if(U.tab==="dom"&&adm)body=viewDom();
   else if(U.tab==="pers")body=viewAcc();
   else if(U.tab==="hist"){body=U.det?viewDetail(false):`<div class="row" style="margin-bottom:10px"><button class="btn sm ${U.rv==="cuadro"?"ghost":""}" data-a="rv" data-v="res">Resumen e histórico</button><button class="btn sm ${U.rv==="cuadro"?"":"ghost"}" data-a="rv" data-v="cuadro">Cuadro de respuestas</button></div>`+(U.rv==="cuadro"?viewCuadro():viewHist(false))}
+  else if(U.tab==="pend")body=viewPend();
+  else if(U.tab==="vig"&&adm)body=viewVig();
   else if(U.tab==="report")body=viewReport();
   else if(U.tab==="users"&&adm)body=viewUsers();
   else if(U.tab==="fmt"&&adm)body=viewFmt();
@@ -364,7 +383,7 @@ async function exportPdf(idx){
   U.herr="";
   try{
     const per=S.periods.find(p=>p.id===(U.per||cur().id))||cur(),r=per.res[idx],ar=area(r.area),pf=(per.prof||{})[r.email]||{};
-    await loadPdf();const fa=fvAct();const logo=await loadImgData((fa&&fa.logo)||"assets/logo.png");
+    await loadPdf();const fa=fvAct();const logo=await loadImgData((fa&&fa.logo)||"logo.png");
     const {jsPDF}=window.jspdf,doc=new jsPDF({unit:"mm",format:"a4"}),F=S.formato,X=15,W=180;
     const T=(t,x,y,o={})=>{doc.setFont("helvetica",o.b?"bold":"normal");doc.setFontSize(o.s||9);doc.text(String(t),x,y,{align:o.a||"left",baseline:o.bl||"alphabetic"})};
     const box=(x,y,w,h,fill)=>{if(fill){doc.setFillColor(...fill);doc.rect(x,y,w,h,"FD")}else doc.rect(x,y,w,h)};
@@ -411,6 +430,42 @@ async function exportPdf(idx){
   }catch(e){U.herr="No se pudo exportar el PDF: "+(e.message||e)}
   render();
 }
+function viewVig(){
+  const v=vigInfo(),rg=S.vigencia||[];
+  const bad=rg.some(x=>x.d&&x.h&&x.h<x.d);
+  const ban=v.activa?`<div style="background:#e6f4ea;color:#1e7e34;padding:14px 18px;border-radius:8px;font-weight:700">✅ ENCUESTA ACTIVA — hoy (${fmtD(v.hoy)}) está dentro de un plazo.</div>`
+   :`<div style="background:#fdecea;color:#b03a2e;padding:14px 18px;border-radius:8px;font-weight:700">⛔ ENCUESTA INACTIVA — ${v.hayRangos?"hoy ("+fmtD(v.hoy)+") está fuera de todos los plazos."+(v.proxima?" Se activará el "+fmtD(v.proxima)+".":""):"no hay plazos registrados."} Quien abra el link verá "${v.hayRangos?"La encuesta ha expirado":"La encuesta está inactiva"}".</div>`;
+  return `<h3 style="margin:0 0 6px">Vigencia de la encuesta</h3>
+  <p class="hint">Defina uno o más rangos de fechas (inclusive) en los que la encuesta estará activa. Fuera de esos rangos, o si no hay ninguno, el link mostrará que la encuesta expiró. Se usa la hora de Lima.</p>${ban}
+  ${bad?`<div class="err" style="margin-top:10px">Hay un plazo donde la fecha final es anterior a la inicial.</div>`:""}
+  <table style="margin-top:14px"><tr><th>DESDE</th><th>HASTA</th><th>DESCRIPCIÓN (opcional)</th><th></th></tr>
+  ${rg.map((x,i)=>`<tr><td><input type="date" data-a="vg" data-i="${i}" data-k="d" value="${esc(x.d)}"></td><td><input type="date" data-a="vg" data-i="${i}" data-k="h" value="${esc(x.h)}"></td><td><input type="text" data-a="vgl" data-i="${i}" value="${esc(x.l||"")}" placeholder="Ej. Encuesta enero 2027"></td><td><button class="btn sm ghost" data-a="vgdel" data-v="${i}">Eliminar</button></td></tr>`).join("")||`<tr><td colspan="4" class="hint">Sin plazos: la encuesta está inactiva.</td></tr>`}</table>
+  <p><button class="btn sm" data-a="vgadd">＋ Agregar plazo</button></p>`}
+function pendData(){
+  const u=user(),adm=u.role==="administrador",per=S.periods.find(p=>p.id===(U.per||cur().id))||cur();
+  const mine=S.areas.filter(a=>adm||(u.areas||[]).includes(a.id));
+  const enc=S.users.filter(x=>x.role==="encuestado");
+  const done=(em,aid)=>per.res.some(r=>r.email===em&&r.area===aid);
+  const info=x=>{const p=(per.prof||{})[x.email]||profOf(x.email)||{};return [p.ger,p.eq].filter(Boolean).join(" · ")};
+  return {per,mine,list:mine.map(a=>{
+    const ppl=enc.filter(x=>x.acc[a.id]);
+    const falta=ppl.filter(x=>!done(x.email,a.id));
+    return {a,tot:ppl.length,ok:ppl.length-falta.length,falta:falta.map(x=>({n:fullName(x),f:x.ficha,info:info(x),
+      st:S.areas.filter(b=>x.acc[b.id]).map(b=>({b,ok:done(x.email,b.id),here:b.id===a.id}))}))}})}}
+function viewPend(){
+  const d=pendData(),per=d.per;
+  const head=`<div class="row"><label style="font-weight:700">Periodo:</label>
+  <select style="max-width:240px" data-a="per">${S.periods.slice().reverse().map(p=>`<option value="${p.id}" ${p.id===per.id?"selected":""}>${esc(p.label)}${p.open?" (abierta)":""}</option>`).join("")}</select></div>`;
+  if(!d.mine.length)return head+`<p class="hint" style="margin-top:14px">No tiene procesos asignados. Pida al administrador que se los asigne en Usuarios ECRF.</p>`;
+  const cards=d.list.map(x=>{const open=U.pa===x.a.id,n=x.falta.length;
+    return `<div style="border:1px solid var(--line,#ddd);border-radius:8px;margin-top:12px;overflow:hidden">
+    <button class="btn ghost" style="width:100%;text-align:left;display:flex;gap:10px;align-items:center;border:0;border-radius:0" data-a="pa" data-v="${x.a.id}">
+      <span style="font-size:20px">${x.a.icon||""}</span><b style="flex:1">${esc(x.a.name)}</b>
+      <span>${x.ok} de ${x.tot} completaron</span>
+      <span style="padding:2px 10px;border-radius:12px;font-weight:700;color:#fff;background:${n?"#c0392b":"#27ae60"}">${n?n+" pendiente"+(n>1?"s":""):"Al día"}</span>
+      <span>${open?"▲":"▼"}</span></button>
+    ${open?`<div style="padding:4px 14px 14px">${n?`<table><tr><th>PERSONA</th><th>FICHA</th><th>GERENCIA · EQUIPO</th><th>SUS ENCUESTAS</th></tr>${x.falta.map(p=>`<tr><td><b>${esc(tc(p.n))}</b></td><td>${esc(p.f)}</td><td>${esc(p.info||"—")}</td><td>${p.st.map(t=>`<span style="display:inline-block;margin:2px 4px 2px 0;padding:2px 8px;border-radius:10px;font-size:12px;background:${t.ok?"#e6f4ea":"#fdecea"};color:${t.ok?"#1e7e34":"#b03a2e"}">${t.ok?"✓":"✗"} ${esc(t.b.name)}${t.here?" (falta esta)":""}</span>`).join("")}</td></tr>`).join("")}</table>`:`<p class="hint">Todas las personas con acceso a este formulario ya lo completaron.</p>`}</div>`:""}</div>`}).join("");
+  return head+`<p class="hint" style="margin-top:12px">Pulse un formulario para ver quién falta completarlo. ${per.open?"":"(Esta ronda está cerrada.)"}</p>`+cards}
 function viewHist(adm){
   const per=S.periods.find(p=>p.id===(U.per||cur().id))||cur();
   const enc=S.users.filter(u=>u.role==="encuestado");
@@ -587,7 +642,8 @@ document.addEventListener("click",e=>{
     if(!d.ger||!d.eq||!f){U.err="Complete gerencia, equipo y ficha.";return render()}
     U.busy=true;render();
     call("ident",{ficha:f}).then(r=>{U.busy=false;
-      if(!r.ok)U.err=r.error||"Su ficha no está habilitada para esta encuesta.";
+      if(r.expired){U.vig=r.vig;U.err=""}
+      else if(!r.ok)U.err=r.error||"Su ficha no está habilitada para esta encuesta.";
       else if(r.closed||!cur().open)U.err="La encuesta está cerrada en este momento.";
       else{U.enc={email:"f"+f,ficha:f,name:r.nombre,role:"encuestado",acc:Object.fromEntries(r.acc.map(x=>[x,1]))};
         if(!S.areas.some(x=>U.enc.acc[x.id]))U.err="Su ficha no tiene procesos asignados en esta encuesta. Consulte con el administrador.";
@@ -635,6 +691,9 @@ document.addEventListener("click",e=>{
   else if(a==="tpldel"){delete S.templates[v];if(REMOTE)call("save",{auth:U.cred,section:"tpldel",data:{area:v}});U.rmsg=null;save();render()}
   else if(a==="pdf"){exportPdf(+v)}
   else if(a==="rv"){U.rv=v;render()}
+  else if(a==="vgadd"){const h=todayS();S.vigencia.push({d:h,h:addDays(h,30),l:""});save();render()}
+  else if(a==="vgdel"){S.vigencia.splice(+v,1);save();render()}
+  else if(a==="pa"){U.pa=U.pa===v?null:v;render()}
   else if(a==="rdel"){if(!U.cdel){U.cdel=1;return render()}const per=S.periods.find(p=>p.id===(U.per||cur().id))||cur();const gone=per.res.splice(U.det.i,1)[0];if(REMOTE&&gone){setSv("Guardando…");call("save",{auth:U.cred,section:"resdel",data:{id:gone.id}}).then(x=>setSv(x.ok?"✓ Guardado en el Google Sheet":"⚠ "+(x.error||"No se pudo guardar"))).catch(()=>setSv("⚠ Sin conexión"))}U.cdel=0;U.det=null;U.edit=false;save();render()}
   else if(a==="padd"){const f=$("pf").value.trim(),n=$("pn").value.trim();U.derr="";if(!/^\d+$/.test(f)||!n)U.derr="Escriba la ficha (solo números) y el nombre.";else if(S.padron.some(x=>x.ficha===f))U.derr="Esa ficha ya está en el padrón.";else{S.padron.push({ficha:f,nombre:n});syncEnc();save()}render()}
   else if(a==="pdel"){S.padron.splice(+v,1);syncEnc();save();render()}
@@ -659,12 +718,14 @@ document.addEventListener("input",e=>{
   else if(a==="pname"){S.padron[+t.dataset.v].nombre=t.value;const pf=S.padron[+t.dataset.v].ficha,u=S.users.find(x=>String(x.ficha)===pf&&x.role==="encuestado");if(u)u.name=t.value;save()}
   else if(a==="ustaff"){const u=S.users.find(x=>x.email===t.dataset.v);if(u){u[t.dataset.k]=t.dataset.k==="name"?t.value.toUpperCase():t.value;save()}}
   else if(a==="proc"){area(t.dataset.v).proc=t.value;save()}
+  else if(a==="vgl"){S.vigencia[+t.dataset.i].l=t.value;save()}
   else if(a==="mrow"){const [ar,qi,ix]=t.dataset.v.split("|");area(ar).qs.find(q=>q.id===qi).rows[+ix]=t.value;save()}
   else if(a==="txt"){const ar=areaByKey(t.dataset.q);(U.draft[ar.id]=U.draft[ar.id]||{})[t.dataset.q]=t.value}
   else if(a==="etxt"){const per=S.periods.find(p=>p.id===(U.per||cur().id))||cur();per.res[U.det.i].ans[t.dataset.q]=t.value}
   else if(a==="qtext"){const [ar,qi]=t.dataset.v.split("|");area(ar).qs.find(q=>q.id===qi).text=t.value;save()}
 });
 document.addEventListener("change",e=>{const t=e.target;
+  if(t.dataset&&t.dataset.a==="vg"){S.vigencia[+t.dataset.i][t.dataset.k]=t.value;save();render();return}
   if(t.dataset.a==="per"){U.per=t.value;U.det=null;render()}
   else if(t.dataset.a==="fmtup"){const f=t.files&&t.files[0];if(!f)return;U.ferr="";U.fok="";U.fnew=null;
     if(!/\.docx$/i.test(f.name)){U.ferr="El archivo debe ser Word (.docx).";return render()}
@@ -729,7 +790,7 @@ function playIntro(){
    <g>${sp.join("")}</g>
    <g id="istar" style="opacity:0;transform-origin:200px 92px"><circle cx="200" cy="92" r="46" fill="url(#gs)"/><path d="M200 66 L206.5 84 L225 84 L210 95.500 L215.800 114 L200 103 L184.200 114 L190 95.500 L175 84 L193.500 84Z" fill="#ffd45e" stroke="#fff2b8" stroke-width="1.500" stroke-linejoin="round"/></g>
   </svg></div>
-  <div class="i-logo2" id="ilogo"><img src="assets/logo.png" alt="SEDAPAL"></div>
+  <div class="i-logo2" id="ilogo"><img src="logo.png" alt="SEDAPAL"></div>
   <button class="i-skip" data-a="introend">Saltar ›</button>`;
   startStars(el.querySelector(".i-stars"));
   const tw=[...el.querySelectorAll(".tw")],star=$("istar"),lg=$("ilogo"),t0=performance.now();
