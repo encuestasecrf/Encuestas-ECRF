@@ -717,7 +717,7 @@ document.addEventListener("click",e=>{
 document.addEventListener("input",e=>{
   const t=e.target;if(t.dataset&&t.dataset.num&&/\D/.test(t.value)){const p=t.selectionStart-(t.value.length-t.value.replace(/\D/g,"").length);t.value=t.value.replace(/\D/g,"");try{t.setSelectionRange(p,p)}catch(_){}}
   const a=t.dataset.a;if(!a)return;
-  if(a==="dat"){const d=(U.draft.__datos=U.draft.__datos||{});d[t.dataset.k]=t.value;if(t.dataset.k==="ger"){d.eq="";render()}else if(t.dataset.k==="eq")render()}
+  if(a==="dat"){const d=(U.draft.__datos=U.draft.__datos||{});d[t.dataset.k]=t.value;if(t.dataset.k==="ger"){d.eq="";render()}else if(t.dataset.k==="eq")render();else if(t.dataset.k==="ficha"){const bt=document.querySelector("[data-a=ident]");if(bt)bt.disabled=!(d.ger&&d.eq&&(d.ficha||"").trim()||false)||!!U.busy}}
   else if(a==="gers"){S.gerencias=t.value.split("\n").map(l=>l.trim()).filter(Boolean).map(l=>{const k=l.indexOf(":");return k<0?{n:l,eq:[]}:{n:l.slice(0,k).trim(),eq:l.slice(k+1).split(",").map(x=>x.trim()).filter(Boolean)}});save()}
   else if(a==="fmt"){S.formato[t.dataset.k]=t.value;const fa=fvAct();if(fa)fa.fmt={...S.formato};save()}
   else if(a==="pbold"||a==="ptext"){area(t.dataset.v)[a]=t.value;save()}
