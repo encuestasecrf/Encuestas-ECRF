@@ -168,7 +168,7 @@ function viewForm(){
   if(!vigInfo().activa)return expiredHTML();
   const p=cur(),d=U.draft.__datos||{},u=idUser(),enc=u&&u.role==="encuestado"?u:null;
   const as=enc?S.areas.filter(a=>enc.acc[a.id]):[];
-  if(U.done)return `<h1 class="ttl">Gracias por su respuesta</h1><p>Su encuesta del periodo <b>${esc(p.label)}</b> fue registrada.</p><p><button class="btn" data-a="redo">Enviar otra respuesta</button></p>`;
+  if(U.done)return `<h1 class="ttl">Gracias por su respuesta</h1><p>Su encuesta fue registrada.</p><p style="color:var(--mut)">Solo se permite una respuesta por persona. Ya puede cerrar esta página.</p>`;
   const locked=!!(U.locked&&enc&&p.open&&as.length);
   const missD=k=>U.tried&&!(d[k]||"").trim()?"miss":"";
   const hoy=new Date(),fh=`${hoy.getDate()}/${hoy.getMonth()+1}/${hoy.getFullYear()}`;
