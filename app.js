@@ -130,7 +130,7 @@ const bandOf=v=>v?BANDS[Math.min(NB(),Math.max(1,Math.round(v)))-1][0]:"";
 const tc=t=>String(t||"").toLowerCase().replace(/(^|\s)\S/g,c=>c.toUpperCase());
 function syncEnc(){
   const keep=S.users.filter(u=>u.role!=="encuestado"),enc=[],seen=new Set();
-  S.padron.forEach(p=>{const f=String(p.ficha);seen.add("f"+f);enc.push({email:"f"+f,ficha:f,name:p.nombre,ger:p.ger||"",eq:p.eq||"",cs:p.cs||"",role:"encuestado",acc:{}})});
+  S.padron.forEach(p=>{const f=String(p.ficha);seen.add("f"+f);enc.push({email:"f"+f,ficha:f,name:p.nombre,ger:p.ger||"",eq:p.eq||"",cs:p.cs||"",correo:String(p.correo||"").trim(),role:"encuestado",acc:{}})});
   S.periods.forEach(per=>per.res.forEach(r=>{if(r.email&&!seen.has(r.email)&&/^f\d+$/.test(r.email)){seen.add(r.email);const pf=(per.prof||{})[r.email]||{};enc.push({email:r.email,ficha:r.email.slice(1),name:pf.nombre||r.email,ger:pf.ger||"",eq:pf.eq||"",cs:"",role:"encuestado",acc:{},ex:true})}}));
   S.users=keep.concat(enc);ENC=new Map(enc.map(u=>[u.email,u]));recalcAcc()}
 function accFor(p){const o={},f=String(p.ficha);S.areas.forEach(a=>{const r=((S.hab||{})[a.id]||{})[p.eq];o[a.id]=r&&(r.all?!(r.ex||[]).includes(f):(r.inc||[]).includes(f))?1:0});return o}
@@ -536,6 +536,51 @@ function habChanged(){recalcAcc();save()}
 function viewPers(){
   const adm=user().role==="administrador",sub=U.ps||"hab";
   return `<div class="row" style="margin-bottom:14px"><button class="btn sm ${sub==="hab"?"":"ghost"}" data-a="ps" data-v="hab">✅ Habilitar encuestas</button><button class="btn sm ${sub==="dir"?"":"ghost"}" data-a="ps" data-v="dir">📇 Directorio del personal (${S.padron.length})</button></div>`+(sub==="dir"?viewDir(adm):viewHab())}
+/* ===== Recordatorio por correo (Outlook) ===== */
+const SURVEY_LINK="https://encuestasecrf.github.io/Encuestas-ECRF/";
+function mailHasta(){const hoy=vigInfo().hoy;const r=(S.vigencia||[]).filter(x=>x.d&&x.h&&x.d<=hoy&&hoy<=x.h).sort((a,b)=>a.h<b.h?1:-1)[0];return r?r.h:""}
+function mailData(pid){
+  const m=new Map(),sinc=[];let tot=0;
+  ENC.forEach(u=>{if(u.ex||!u.acc[pid])return;tot++;if(!u.correo){sinc.push(u);return}
+    if(!m.has(u.eq))m.set(u.eq,[]);if(!m.get(u.eq).includes(u.correo))m.get(u.eq).push(u.correo)});
+  return {m,sinc,tot}}
+function mailURL(web,bcc,subj,body){const q="to="+encodeURIComponent(bcc.join(";"))+"&subject="+encodeURIComponent(subj)+"&body="+encodeURIComponent(body);
+  return web?"https://outlook.office.com/mail/deeplink/compose?"+q:"mailto:?"+q}
+function mailDrafts(pid,only){const web=(U.mw||"web")==="web",a=area(pid),h=mailHasta(),d=mailData(pid),out=[];
+  const body=`Estimado(a) colaborador(a):\r\n\r\nLe recordamos que tiene pendiente responder la Encuesta de satisfacción ECRF – ${a.name}.\r\n\r\nPuede responderla ingresando a este enlace:\r\n${SURVEY_LINK}\r\n\r\nIngrese con su número de ficha. Puede responderla hasta el ${fmtD(h)}.\r\n\r\nGracias por su participación.\r\n\r\nEquipo ECRF`;
+  [...d.m.keys()].sort((x,y)=>x.localeCompare(y,"es")).forEach(eq=>{if(only&&only!==eq)return;
+    const subj=`Recordatorio: Encuesta de satisfacción ECRF – ${a.name} (${eq})`,b=d.m.get(eq);
+    out.push({eq,n:b.length,part:1,parts:1,bcc:b,url:mailURL(web,b,subj,body)})});
+  return out}
+const MTANDA=10;
+function mailOpen(list,tanda){const web=(U.mw||"web")==="web";let blocked=0,sl=list;
+  if(tanda){const st=U.mi||0;sl=list.slice(st,st+MTANDA);U.mi=st+MTANDA>=list.length?0:st+MTANDA}
+  sl.forEach((d,i)=>{if(web){const w=window.open(d.url,"_blank");if(!w)blocked++}
+    else setTimeout(()=>{const f=document.createElement("iframe");f.style.display="none";f.src=d.url;document.body.appendChild(f);setTimeout(()=>f.remove(),4000)},i*1200)});
+  U.mmsg=blocked?`El navegador bloqueó ${blocked} de ${sl.length} ventanas. Permita las ventanas emergentes para este sitio (icono a la derecha de la barra de direcciones) y pulse el botón otra vez.`:`Se abrieron ${sl.length} borrador(es). Revise cada uno y pulse Enviar.${tanda&&U.mi?` Quedan ${list.length-U.mi} por abrir.`:""}`;render()}
+function mailTeam(pid,eq){const web=(U.mw||"web")==="web",a=area(pid),h=mailHasta(),d=mailData(pid),l=d.m.get(eq)||[];
+  if(!h){U.mmsg="No hay un plazo de Vigencia activo hoy: defina uno para poder enviar recordatorios con fecha límite.";return render()}
+  if(!l.length){U.mmsg="En "+eq+" no hay personas habilitadas con correo.";return render()}
+  const subj=`Recordatorio: Encuesta de satisfacción ECRF – ${a.name} (${eq})`,body=`Estimado(a) colaborador(a):\r\n\r\nLe recordamos que tiene pendiente responder la Encuesta de satisfacción ECRF – ${a.name}.\r\n\r\nPuede responderla ingresando a este enlace:\r\n${SURVEY_LINK}\r\n\r\nIngrese con su número de ficha. Puede responderla hasta el ${fmtD(h)}.\r\n\r\nGracias por su participación.\r\n\r\nEquipo ECRF`;
+  const url=mailURL(web,l,subj,body),txt=l.join("; ");let blocked=false;
+  if(web){const w=window.open(url,"_blank");if(!w)blocked=true}
+  else{const f=document.createElement("iframe");f.style.display="none";f.src=url;document.body.appendChild(f);setTimeout(()=>f.remove(),4000)}
+  const fin=ok=>{U.mmsg=`Se abrió un correo para ${eq} con ${l.length} destinatarios en “Para”. Verifique que aparezcan los ${l.length}.`+(ok?" (Además quedaron copiados por si necesita pegarlos con Ctrl+V.)":"")+(blocked?" El navegador bloqueó la ventana de Outlook: permita las ventanas emergentes para este sitio y pulse otra vez.":"");render()};
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt).then(()=>fin(true),()=>fin(false));else fin(false)}
+function mailBtn(pid){const d=mailData(pid),h=mailHasta();return `<span style="margin-left:auto"><button class="btn sm" data-a="mailx" ${d.tot?"":"disabled"}>✉️ Enviar correos recordatorios ${U.mx?"▲":"▼"}</button></span>`}
+function mailHTML(pid){if(!U.mx)return U.mmsg?`<div class="okmsg" style="margin-bottom:10px">${esc(U.mmsg)}</div>`:"";
+  const h=mailHasta(),d=mailData(pid),dr=mailDrafts(pid),keys=[...d.m.keys()].sort((x,y)=>x.localeCompare(y,"es"));
+  const st=U.mi||0,ok=h&&dr.length;
+  return `<div class="mailbox"><div class="row" style="gap:10px;flex-wrap:wrap"><b>📧 Recordatorio por correo</b>
+   <span class="hint" style="margin:0">${d.tot} persona${d.tot===1?"":"s"} habilitada${d.tot===1?"":"s"} en ${keys.length} equipo${keys.length===1?"":"s"}${d.sinc.length?` · ${d.sinc.length} sin correo`:""} · fecha límite: ${h?fmtD(h):"sin plazo activo"}</span>
+   <span style="margin-left:auto" class="row"><select data-a="mw" style="max-width:190px"><option value="web" ${(U.mw||"web")==="web"?"selected":""}>Outlook web</option><option value="app" ${U.mw==="app"?"selected":""}>Outlook de escritorio</option></select></span></div>
+   <p class="hint" style="margin:8px 0">Se envía a todas las personas habilitadas del proceso (sin distinguir quién ya respondió). Se abre un correo por equipo con todos sus correos en “Para”.</p>
+   ${!h?`<div class="err" style="margin-bottom:8px">No hay un plazo de Vigencia activo hoy: defina uno para poder enviar recordatorios con fecha límite.</div>`:""}
+   <div class="row"><button class="btn sm" data-a="mailall" ${ok?"":"disabled"}>${st?`Abrir los siguientes ${Math.min(MTANDA,dr.length-st)} (quedan ${dr.length-st})`:`Abrir todos (${dr.length} borrador${dr.length===1?"":"es"}${dr.length>MTANDA?`, de ${MTANDA} en ${MTANDA}`:""})`}</button>${st?`<button class="btn ghost sm" data-a="mailrst">Reiniciar</button>`:""}</div>
+   ${U.mmsg?`<div class="okmsg" style="margin-top:8px">${esc(U.mmsg)}</div>`:""}
+   <table style="margin-top:10px"><tr><th>EQUIPO</th><th class="c">PERSONAS CON CORREO</th><th></th></tr>${keys.map(eq=>{const n=d.m.get(eq).length,k=dr.filter(x=>x.eq===eq).length;return `<tr><td><b>${esc(eq)}</b></td><td class="c">${n}</td><td style="white-space:nowrap"><button class="btn ghost sm" data-a="mailone" data-v="${esc(eq)}" ${h?"":"disabled"}>Abrir en Outlook${k>1?" ("+k+" borradores)":""}</button> <button class="btn ghost sm" data-a="mailcp" data-v="${esc(eq)}">Copiar correos</button></td></tr>`}).join("")}</table>
+   ${d.sinc.length?`<p class="hint" style="margin-top:8px"><b>Sin correo (avisar por otro medio):</b> ${d.sinc.slice(0,40).map(u=>esc(u.name)+" ("+esc(u.eq)+")").join("; ")}${d.sinc.length>40?" … y "+(d.sinc.length-40)+" más":""}</p>`:""}
+  </div>`}
 function viewHab(){
   const ars=scopeAreas();
   if(!S.padron.length)return `<div class="note" style="margin-left:0">Aún no hay directorio del personal. ${user().role==="administrador"?"Cárgalo en “Directorio del personal”.":"El administrador debe cargarlo primero."}</div>`;
@@ -550,12 +595,12 @@ function viewHab(){
     const bd=!on?["Ninguno","bn"]:n===list.length?["Todos","bt"]:[n+" de "+list.length,"bp"];
     const ger=[...new Set(list.map(x=>x.ger).filter(Boolean))].join(", ");
     return `<div class="eqc ${on?"on":""} ${U.pe===eq?"open":""}"><label class="eqh"><input type="checkbox" data-a="eqtog" data-v="${esc(eq)}" ${on?"checked":""}><b>${esc(eq)}</b><span class="bd ${bd[1]}">${bd[0]}</span></label>
-      <div class="eqs"><small>${list.length} persona${list.length===1?"":"s"}${ger?" · "+esc(ger):""}</small>${on?`<button class="lnk" data-a="pick" data-v="${esc(eq)}">${U.pe===eq?"Cerrar":"Elegir personas"}</button>`:""}</div>
+      <div class="eqs"><small>${list.length} persona${list.length===1?"":"s"}${ger?" · "+esc(ger):""}</small>${on?`<span style="white-space:nowrap"><button class="lnk" data-a="mailteam" data-v="${esc(eq)}">✉️ Enviar correo</button> &nbsp; <button class="lnk" data-a="pick" data-v="${esc(eq)}">${U.pe===eq?"Cerrar":"Elegir personas"}</button></span>`:""}</div>
       ${U.pe===eq&&U.pd?panelHTML(eq,list):""}</div>`}).join("");
   return `<div class="phab"><div class="pside"><div class="hint" style="margin:0 0 6px">1. Elige el proceso</div>${side}</div>
   <div class="pmain"><div class="row" style="margin-bottom:6px"><h3 style="margin:0">${a.icon||""} ${esc(a.name)}</h3><span class="hint">${nOn} de ${names.length} equipos habilitados</span></div>
   <p class="hint" style="margin:0 0 10px">2. Marca los equipos que deben responder este proceso. Todas las personas de un equipo marcado tendrán acceso. Con “Elegir personas” puedes habilitar solo a algunas dentro de un equipo.</p>
-  <div class="row" style="margin-bottom:10px"><button class="btn sm" data-a="eqall">Seleccionar todos</button><button class="btn ghost sm" data-a="eqnone">Quitar todos</button></div>
+  <div class="row" style="margin-bottom:10px"><button class="btn sm" data-a="eqall">Seleccionar todos</button><button class="btn ghost sm" data-a="eqnone">Quitar todos</button>${mailBtn(pid)}</div>${mailHTML(pid)}
   <div class="eqgrid">${cards}</div></div></div>`}
 function panelHTML(eq,list){
   const d=U.pd,cs=[...new Set(list.map(p=>p.cs).filter(Boolean))].sort();
@@ -822,7 +867,12 @@ document.addEventListener("click",e=>{
   else if(a==="pa"){U.pa=U.pa===v?null:v;U.fl.pg=0;render()}
   else if(a==="rdel"){if(!U.cdel){U.cdel=1;return render()}const per=S.periods.find(p=>p.id===(U.per||cur().id))||cur();const gone=per.res.splice(U.det.i,1)[0];if(REMOTE&&gone){setSv("Guardando…");call("save",{auth:U.cred,section:"resdel",data:{id:gone.id}}).then(x=>setSv(x.ok?"✓ Guardado en el Google Sheet":"⚠ "+(x.error||"No se pudo guardar"))).catch(()=>setSv("⚠ Sin conexión"))}U.cdel=0;U.det=null;U.edit=false;save();render()}
   else if(a==="ps"){U.ps=v;U.pe=U.pd=null;U.fl={ger:"",eq:"",ar:"",q:"",pg:0};render()}
-  else if(a==="hp"){U.hp=v;U.pe=U.pd=null;render()}
+  else if(a==="hp"){U.hp=v;U.mmsg="";U.mi=0;U.pe=U.pd=null;render()}
+  else if(a==="mailall"){mailOpen(mailDrafts(U.hp),1)}
+  else if(a==="mailrst"){U.mi=0;U.mmsg="";render()}
+  else if(a==="mailone"||a==="mailteam"){mailTeam(U.hp,v)}
+  else if(a==="mailx"){U.mx=!U.mx;render()}
+  else if(a==="mailcp"){const l=[].concat(...mailDrafts(U.hp,v).map(d=>d.bcc)).join("; ");(navigator.clipboard?navigator.clipboard.writeText(l):Promise.reject()).then(()=>{U.mmsg="Se copiaron los correos de "+v+".";render()},()=>{U.mmsg="No se pudo copiar automáticamente.";render()})}
   else if(a==="eqall"){const pid=U.hp;eqGroups().forEach((l,eq)=>{const r=ruleOf(pid,eq);if(!(r&&r.all&&!(r.ex||[]).length))setRule(pid,eq,{all:1,ex:[]})});U.pe=U.pd=null;habChanged();render()}
   else if(a==="eqnone"){S.hab[U.hp]={};U.pe=U.pd=null;habChanged();render()}
   else if(a==="pick"){if(U.pe===v){U.pe=U.pd=null}else openPick(v);render()}
@@ -874,6 +924,7 @@ document.addEventListener("change",e=>{const t=e.target;
   else if(t.dataset.a==="pchk"){const f=t.dataset.v;if(t.checked)U.pd.on.add(f);else U.pd.on.delete(f);paintPC()}
   else if(t.dataset.a==="pcs"){U.pd.cs=t.value;paintPL()}
   else if(t.dataset.a==="ponly"){U.pd.only=t.checked;paintPL()}
+  else if(t.dataset.a==="mw"){U.mw=t.value;U.mmsg="";render()}
   else if(t.dataset.a==="impm"){U.imp.mode=t.value}
   else if(t.dataset.a==="dirup"){const fs=[...t.files];t.value="";if(fs.length)importFiles(fs)}
   else if(t.dataset.a==="fmtup"){const f=t.files&&t.files[0];if(!f)return;U.ferr="";U.fok="";U.fnew=null;
