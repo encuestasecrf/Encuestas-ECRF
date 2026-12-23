@@ -547,10 +547,10 @@ function mailData(pid){
 function mailURL(web,bcc,subj,body){const q="to="+encodeURIComponent(bcc.join(";"))+"&subject="+encodeURIComponent(subj)+"&body="+encodeURIComponent(body);
   return web?"https://outlook.office.com/mail/deeplink/compose?"+q:"mailto:?"+q}
 const MAXURL=1200;
-function mailBody(a,h){return `Estimado(a) colaborador(a):\r\n\r\nLe recordamos responder la Encuesta de satisfacción ECRF – ${a.name}:\r\n${SURVEY_LINK}\r\n\r\nIngrese con su número de ficha. Plazo: hasta el ${fmtD(h)}.\r\n\r\nGracias.\r\nEquipo ECRF`}
+function mailBody(a,h){return `Estimados, buen día:\r\n\r\nAgradeceré se sirvan responder la Encuesta de satisfacción de cliente ECRF – ${a.name}.\r\n\r\nLa encuesta se encuentra disponible a través del siguiente link:\r\n${SURVEY_LINK}\r\n\r\nEl plazo máximo para la atención de las encuestas es hasta el ${fmtD(h)}.\r\n\r\nGracias por su participación.`}
 function mailDrafts(pid,only){const web=(U.mw||"web")==="web",a=area(pid),h=mailHasta(),d=mailData(pid),out=[],body=mailBody(a,h);
   [...d.m.keys()].sort((x,y)=>x.localeCompare(y,"es")).forEach(eq=>{if(only&&only!==eq)return;
-    const subj=`Recordatorio: Encuesta ECRF – ${a.name} (${eq})`,b=d.m.get(eq),url=mailURL(web,b,subj,body);
+    const subj=`Encuesta de satisfacción de cliente ECRF - ${a.name}`,b=d.m.get(eq),url=mailURL(web,b,subj,body);
     out.push({eq,n:b.length,bcc:b,fits:url.length<=MAXURL,url,urlSin:mailURL(web,[],subj,body).replace(/to=&/,"")})});
   return out}
 const MTANDA=10;
@@ -582,10 +582,11 @@ function viewHab(){
   const a=area(pid);
   let nOn=0;
   const cards=names.map(eq=>{const list=groups.get(eq),r=ruleOf(pid,eq),n=ruleCount(r,list),on=n>0;if(on)nOn++;
+    const nc=on?list.filter(p=>p.correo&&(r.all?!(r.ex||[]).includes(String(p.ficha)):(r.inc||[]).includes(String(p.ficha)))).length:0;
     const bd=!on?["Ninguno","bn"]:n===list.length?["Todos","bt"]:[n+" de "+list.length,"bp"];
     const ger=[...new Set(list.map(x=>x.ger).filter(Boolean))].join(", ");
     return `<div class="eqc ${on?"on":""} ${U.pe===eq?"open":""}"><label class="eqh"><input type="checkbox" data-a="eqtog" data-v="${esc(eq)}" ${on?"checked":""}><b>${esc(eq)}</b><span class="bd ${bd[1]}">${bd[0]}</span></label>
-      <div class="eqs"><small>${list.length} persona${list.length===1?"":"s"}${ger?" · "+esc(ger):""}</small>${on?`<span style="white-space:nowrap"><button class="lnk" data-a="mailteam" data-v="${esc(eq)}">✉️ Enviar correo</button> &nbsp; <button class="lnk" data-a="pick" data-v="${esc(eq)}">${U.pe===eq?"Cerrar":"Elegir personas"}</button></span>`:""}</div>
+      <div class="eqs"><small>${list.length} persona${list.length===1?"":"s"}${ger?" · "+esc(ger):""}${on?`<br>${n<list.length?`<b>${n} habilitada${n===1?"":"s"}</b> · `:""}<b style="color:${nc===n?"#1e7e34":"#9a6200"}">${nc} con correo</b>`:""}</small>${on?`<span style="white-space:nowrap"><button class="lnk" data-a="mailteam" data-v="${esc(eq)}">✉️ Enviar correo</button> &nbsp; <button class="lnk" data-a="pick" data-v="${esc(eq)}">${U.pe===eq?"Cerrar":"Elegir personas"}</button></span>`:""}</div>
       ${U.pe===eq&&U.pd?panelHTML(eq,list):""}</div>`}).join("");
   return `<div class="phab"><div class="pside"><div class="hint" style="margin:0 0 6px">1. Elige el proceso</div>${side}</div>
   <div class="pmain"><div class="row" style="margin-bottom:6px"><h3 style="margin:0">${a.icon||""} ${esc(a.name)}</h3><span class="hint">${nOn} de ${names.length} equipos habilitados</span></div>
