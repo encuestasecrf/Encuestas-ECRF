@@ -365,10 +365,16 @@ function resMeta(per,r){const pf=(per.prof||{})[r.email]||profOf(r.email)||{},u=
   return {ger:pf.ger||u.ger||"",eq:pf.eq||u.eq||"",ficha:pf.ficha||u.ficha||"",nombre:nm(r.email)}}
 function passF(m,ar){const f=U.fl;if(f.ger&&m.ger!==f.ger)return false;if(f.eq&&m.eq!==f.eq)return false;if(ar&&f.ar&&ar!==f.ar)return false;
   if(f.q){const h=normT(m.nombre+" "+m.ficha);if(!normT(f.q).split(" ").every(w=>h.includes(w)))return false}return true}
-function filterBar(withAr,total,shown){const f=U.fl,on=f.ger||f.eq||f.ar||f.q;
+function hasObs(r){const ar=area(r.area);return !!(ar&&ar.qs.some(q=>q.type==="text"&&String((r.ans||{})[q.id]||"").trim()))}
+function ordSort(arr,get){const o=U.fl.ord;if(!o)return arr;const sc=x=>{const v=avg([get(x)]);return v?v:-1};
+  return arr.slice().sort((a,b)=>o==="desc"?sc(b)-sc(a):sc(a)-sc(b))}
+function obsOK(r){const o=U.fl.obs;return !o||(o==="con"?hasObs(r):!hasObs(r))}
+function filterBar(withAr,total,shown,withObs){const f=U.fl,on=f.ger||f.eq||f.ar||f.q||f.obs||f.ord;
   return `<div class="row fbar"><select data-a="fl" data-k="ger"><option value="">Todas las gerencias</option>${gerNames().map(g=>`<option ${f.ger===g?"selected":""}>${esc(g)}</option>`).join("")}</select>
   <select data-a="fl" data-k="eq"><option value="">Todos los equipos</option>${eqNames(f.ger).map(e=>`<option ${f.eq===e?"selected":""}>${esc(e)}</option>`).join("")}</select>
   ${withAr?`<select data-a="fl" data-k="ar"><option value="">Todos los procesos</option>${S.areas.map(a=>`<option value="${a.id}" ${f.ar===a.id?"selected":""}>${esc(a.name)}</option>`).join("")}</select>`:""}
+  ${withObs?`<select data-a="fl" data-k="obs"><option value="">Con y sin observaciones</option><option value="con" ${f.obs==="con"?"selected":""}>Solo con observaciones</option><option value="sin" ${f.obs==="sin"?"selected":""}>Solo sin observaciones</option></select>`:""}
+  ${withObs?`<select data-a="fl" data-k="ord"><option value="">Orden: por fecha</option><option value="desc" ${f.ord==="desc"?"selected":""}>Puntaje de mayor a menor</option><option value="asc" ${f.ord==="asc"?"selected":""}>Puntaje de menor a mayor</option></select>`:""}
   <input type="text" id="fl-q" data-a="flq" value="${esc(f.q)}" placeholder="Buscar nombre o ficha" style="max-width:210px" autocomplete="off">
   ${on?`<button class="btn ghost sm" data-a="flclr">Limpiar filtros</button>`:""}${total===""?"":`<span class="hint" style="margin-left:auto">${shown} de ${total}</span>`}</div>`}
 function pageOf(arr){const n=Math.max(1,Math.ceil(arr.length/PG));U.fl.pg=Math.min(Math.max(0,U.fl.pg),n-1);return arr.slice(U.fl.pg*PG,U.fl.pg*PG+PG)}
@@ -379,7 +385,7 @@ function cuadroData(){
   const head=["ID","Hora de finalización","Nombre","Gerencia","Equipo","Ficha"];
   ar.qs.forEach(q=>{if(q.type==="matrix")q.rows.forEach(r=>head.push(r));else head.push(q.text)});
   const all=per.res.filter(r=>r.area===ar.id).sort((a,b)=>String(a.ts).localeCompare(String(b.ts)));
-  const rs=all.filter(r=>passF(resMeta(per,r)));
+  const rs=ordSort(all.filter(r=>passF(resMeta(per,r))&&obsOK(r)),r=>r);
   const rows=rs.map((r,i)=>{const m=resMeta(per,r);
     const row=[i+1,fmtTs(r.ts),tc(m.nombre),m.ger,m.eq,m.ficha];
     ar.qs.forEach(q=>{if(q.type==="matrix")q.rows.forEach((_,k)=>{const v=+r.ans[q.id+"_"+k];row.push(v?`${BANDS[v-1][0]}`:"")});else row.push(r.ans[q.id]||"")});
@@ -391,7 +397,7 @@ function viewCuadro(){
   return `<div class="row" style="margin:6px 0 12px"><b>Periodo:</b><select data-a="per">${S.periods.map(p=>`<option value="${p.id}" ${p.id===per.id?"selected":""}>${esc(p.label)}</option>`).join("")}</select>
   <b>Proceso:</b><select data-a="cuar">${S.areas.map(a=>`<option value="${a.id}" ${a.id===ar.id?"selected":""}>${esc(a.name)}</option>`).join("")}</select>
   <span style="margin-left:auto"><button class="btn sm" data-a="xls">⬇ Descargar Excel</button></span></div>
-  ${filterBar(false,total,rows.length)}
+  ${filterBar(false,total,rows.length,true)}
   <p class="lead">Se arma solo con las respuestas enviadas. El Excel descargado incluye lo que está filtrado.</p>
   <div style="overflow-x:auto"><table class="cu"><thead><tr>${head.map(h=>`<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.length?vis.map(r=>`<tr>${r.map((c,i)=>`<td class="${i===0||i===1||i===5?"c":""}">${esc(c)}</td>`).join("")}</tr>`).join(""):`<tr><td colspan="${head.length}" style="text-align:center;padding:18px">No hay respuestas con estos filtros en este periodo/proceso.</td></tr>`}</tbody></table></div>${pager(rows.length)}`;
 }
@@ -499,11 +505,15 @@ function viewPend(){
   return head+`<p class="hint" style="margin-top:12px">Pulse un formulario para ver quién falta completarlo. ${per.open?"":"(Esta ronda está cerrada.)"}</p>`+cards}
 function viewHist(adm){
   const per=S.periods.find(p=>p.id===(U.per||cur().id))||cur(),f=U.fl;
-  const items=per.res.map((r,i)=>({r,i,m:resMeta(per,r)})).filter(x=>passF(x.m,x.r.area));
+  const itemsBase=per.res.map((r,i)=>({r,i,m:resMeta(per,r)})).filter(x=>passF(x.m,x.r.area));
+  const items=ordSort(itemsBase.filter(x=>obsOK(x.r)),x=>x.r);
   const fres=items.map(x=>x.r);
-  const filt=!!(f.ger||f.eq||f.q);
-  const esperadas=[...ENC.values()].reduce((n,u)=>(u.ex||(f.ger&&u.ger!==f.ger)||(f.eq&&u.eq!==f.eq)||(f.q&&!passF({ger:u.ger,eq:u.eq,ficha:u.ficha,nombre:u.name}))?n:n+S.areas.filter(a=>(!f.ar||a.id===f.ar)&&u.acc[a.id]).length),0);
-  const habP=[...ENC.values()].filter(u=>!(u.ex||(f.ger&&u.ger!==f.ger)||(f.eq&&u.eq!==f.eq)||(f.q&&!passF({ger:u.ger,eq:u.eq,ficha:u.ficha,nombre:u.name}))||!S.areas.some(a=>(!f.ar||a.id===f.ar)&&u.acc[a.id]))).length;
+  const filt=!!(f.ger||f.eq||f.q||f.obs);
+  const pares=new Set();
+  ENC.forEach(u=>{if(u.ex||(f.ger&&u.ger!==f.ger)||(f.eq&&u.eq!==f.eq)||(f.q&&!passF({ger:u.ger,eq:u.eq,ficha:u.ficha,nombre:u.name})))return;
+    S.areas.forEach(a=>{if((!f.ar||a.id===f.ar)&&u.acc[a.id])pares.add(String(u.ficha)+"|"+a.id)})});
+  itemsBase.forEach(x=>pares.add(String(x.m.ficha)+"|"+x.r.area));/* quien ya respondió siempre cuenta como esperado, aunque hoy no esté habilitado */
+  const esperadas=pares.size,habP=new Set([...pares].map(k=>k.split("|")[0])).size;
   const respP=new Set(items.map(x=>String(x.m.ficha))).size;
   const tot=avg(fres);
   const cards=S.areas.filter(a=>!f.ar||a.id===f.ar).map(a=>{const rs=fres.filter(r=>r.area===a.id),v=avg(rs);return `<div class="stat"><small>${a.icon} ${esc(a.name.toUpperCase())}</small><b>${v?v.toFixed(1):"—"}</b><small>${rs.length} respuesta(s)</small></div>`}).join("");
@@ -512,7 +522,7 @@ function viewHist(adm){
   return `<div class="row"><label style="font-weight:700">Periodo:</label>
   <select style="max-width:240px" data-a="per">${S.periods.slice().reverse().map(p=>`<option value="${p.id}" ${p.id===per.id?"selected":""}>${esc(p.label)}${p.open?" (abierta)":""}</option>`).join("")}</select>
   ${adm&&per.open&&!REMOTE?`<button class="btn sm" data-a="newper" style="margin-left:auto">＋ Nueva ronda</button>`:""}</div>
-  ${filterBar(true,per.res.length,items.length)}
+  ${filterBar(true,per.res.length,items.length,true)}
   <div class="stats"><div class="stat"><small>PROMEDIO${filt||f.ar?" (FILTRADO)":" GENERAL"}</small><b>${tot?tot.toFixed(1):"—"}</b><small>sobre ${NB()}</small></div>
   <div class="stat"><small>PARTICIPACIÓN</small><b>${respP}/${habP}</b><small>personas que respondieron</small><small style="display:block;margin-top:6px">${fres.length} de ${esperadas} encuestas respondidas</small></div>
   <div class="stat"><small>ESTADO</small><b style="font-size:20px">${per.open?"Abierta":"Cerrada"}</b></div></div>
