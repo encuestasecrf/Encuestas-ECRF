@@ -544,7 +544,7 @@ function mailData(pid){
   ENC.forEach(u=>{if(u.ex||!u.acc[pid])return;tot++;if(!u.correo){sinc.push(u);return}
     if(!m.has(u.eq))m.set(u.eq,[]);if(!m.get(u.eq).includes(u.correo))m.get(u.eq).push(u.correo)});
   return {m,sinc,tot}}
-function mailURL(web,bcc,subj,body){const q="to="+encodeURIComponent(bcc.join(";"))+"&subject="+encodeURIComponent(subj)+"&body="+encodeURIComponent(body);
+function mailURL(web,bcc,subj,body){const q="to="+encodeURIComponent(bcc.join(";")).replace(/%40/g,"@").replace(/%3B/g,";")+"&subject="+encodeURIComponent(subj)+"&body="+encodeURIComponent(body.replace(/\r\n/g,"\n"));
   return web?"https://outlook.office.com/mail/deeplink/compose?"+q:"mailto:?"+q}
 const MAXURL=9000;
 function mailBody(a,h){return `Estimados, buen día:\r\n\r\nAgradeceré se sirvan responder la Encuesta de satisfacción de cliente ECRF – ${a.name}.\r\n\r\nLa encuesta se encuentra disponible a través del siguiente link:\r\n${SURVEY_LINK}\r\n\r\nEl plazo máximo para la atención de las encuestas es hasta el ${fmtD(h)}.\r\n\r\nGracias por su participación.`}
@@ -567,7 +567,7 @@ function mailTeam(pid,eq){const web=(U.mw||"web")==="web",h=mailHasta(),d=mailDr
   const url=d.fits?d.url:d.urlSin,txt=d.bcc.join("; ");let blocked=false;
   if(web){const w=window.open(url,"_blank");if(!w)blocked=true}
   else{const f=document.createElement("iframe");f.style.display="none";f.src=url;document.body.appendChild(f);setTimeout(()=>f.remove(),4000)}
-  const fin=ok=>{U.mmsg=(d.fits?`Se abrió un correo para ${eq} con ${d.n} destinatarios en “Para”.`+(d.n>12?" Si Outlook muestra un error de inicio de sesión (“query string is too long”), abra primero outlook.office.com, inicie sesión y vuelva a pulsar. Los correos quedaron copiados por si necesita pegarlos con Ctrl+V.":(ok?" (También quedaron copiados por si los necesita.)":"")):(ok?`Se abrió el correo de ${eq} y se copiaron ${d.n} correos. En el borrador haga clic en “Para” y pulse Ctrl+V.`:`Se abrió el correo de ${eq}, pero no se pudieron copiar los correos: use “Copiar correos” en la lista por equipo.`))+(blocked?" El navegador bloqueó la ventana de Outlook: permita las ventanas emergentes para este sitio y pulse otra vez.":"");render()};
+  const fin=ok=>{U.mmsg=(d.fits?`Se abrió un correo para ${eq} con ${d.n} destinatarios en “Para”.`+(d.n>12?"":(ok?" (También quedaron copiados por si los necesita.)":"")):(ok?`Se abrió el correo de ${eq} y se copiaron ${d.n} correos. En el borrador haga clic en “Para” y pulse Ctrl+V.`:`Se abrió el correo de ${eq}, pero no se pudieron copiar los correos: use “Copiar correos” en la lista por equipo.`))+(blocked?" El navegador bloqueó la ventana de Outlook: permita las ventanas emergentes para este sitio y pulse otra vez.":"");render()};
   if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt).then(()=>fin(true),()=>fin(false));else fin(false)}
 function mailBtn(pid){return ""}
 function mailHTML(pid){return U.mmsg?`<div class="okmsg" style="margin:0 0 10px">${esc(U.mmsg)}</div>`:""}
