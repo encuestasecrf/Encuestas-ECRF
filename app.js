@@ -503,6 +503,8 @@ function viewHist(adm){
   const fres=items.map(x=>x.r);
   const filt=!!(f.ger||f.eq||f.q);
   const esperadas=[...ENC.values()].reduce((n,u)=>(u.ex||(f.ger&&u.ger!==f.ger)||(f.eq&&u.eq!==f.eq)||(f.q&&!passF({ger:u.ger,eq:u.eq,ficha:u.ficha,nombre:u.name}))?n:n+S.areas.filter(a=>(!f.ar||a.id===f.ar)&&u.acc[a.id]).length),0);
+  const habP=[...ENC.values()].filter(u=>!(u.ex||(f.ger&&u.ger!==f.ger)||(f.eq&&u.eq!==f.eq)||(f.q&&!passF({ger:u.ger,eq:u.eq,ficha:u.ficha,nombre:u.name}))||!S.areas.some(a=>(!f.ar||a.id===f.ar)&&u.acc[a.id]))).length;
+  const respP=new Set(items.map(x=>String(x.m.ficha))).size;
   const tot=avg(fres);
   const cards=S.areas.filter(a=>!f.ar||a.id===f.ar).map(a=>{const rs=fres.filter(r=>r.area===a.id),v=avg(rs);return `<div class="stat"><small>${a.icon} ${esc(a.name.toUpperCase())}</small><b>${v?v.toFixed(1):"—"}</b><small>${rs.length} respuesta(s)</small></div>`}).join("");
   const vis=pageOf(items);
@@ -512,7 +514,7 @@ function viewHist(adm){
   ${adm&&per.open&&!REMOTE?`<button class="btn sm" data-a="newper" style="margin-left:auto">＋ Nueva ronda</button>`:""}</div>
   ${filterBar(true,per.res.length,items.length)}
   <div class="stats"><div class="stat"><small>PROMEDIO${filt||f.ar?" (FILTRADO)":" GENERAL"}</small><b>${tot?tot.toFixed(1):"—"}</b><small>sobre ${NB()}</small></div>
-  <div class="stat"><small>PARTICIPACIÓN</small><b>${fres.length}/${esperadas}</b><small>áreas respondidas</small></div>
+  <div class="stat"><small>PARTICIPACIÓN</small><b>${respP}/${habP}</b><small>personas que respondieron</small><small style="display:block;margin-top:6px">${fres.length} de ${esperadas} encuestas respondidas</small></div>
   <div class="stat"><small>ESTADO</small><b style="font-size:20px">${per.open?"Abierta":"Cerrada"}</b></div></div>
   <div class="stats">${cards}</div>${U.herr?`<div class="err">${esc(U.herr)}</div>`:""}
   ${rows?`<table><tr><th>ENCUESTADO</th><th>ÁREA</th><th class="c">PROMEDIO</th><th>FECHA</th><th></th></tr>${rows}</table>${pager(items.length)}`:`<div class="ro">${per.res.length?"No hay respuestas con estos filtros.":"Aún no hay respuestas en este periodo."}</div>`}`;
