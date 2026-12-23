@@ -546,41 +546,31 @@ function mailData(pid){
   return {m,sinc,tot}}
 function mailURL(web,bcc,subj,body){const q="to="+encodeURIComponent(bcc.join(";"))+"&subject="+encodeURIComponent(subj)+"&body="+encodeURIComponent(body);
   return web?"https://outlook.office.com/mail/deeplink/compose?"+q:"mailto:?"+q}
-function mailDrafts(pid,only){const web=(U.mw||"web")==="web",a=area(pid),h=mailHasta(),d=mailData(pid),out=[];
-  const body=`Estimado(a) colaborador(a):\r\n\r\nLe recordamos que tiene pendiente responder la Encuesta de satisfacción ECRF – ${a.name}.\r\n\r\nPuede responderla ingresando a este enlace:\r\n${SURVEY_LINK}\r\n\r\nIngrese con su número de ficha. Puede responderla hasta el ${fmtD(h)}.\r\n\r\nGracias por su participación.\r\n\r\nEquipo ECRF`;
+const MAXURL=1200;
+function mailBody(a,h){return `Estimado(a) colaborador(a):\r\n\r\nLe recordamos responder la Encuesta de satisfacción ECRF – ${a.name}:\r\n${SURVEY_LINK}\r\n\r\nIngrese con su número de ficha. Plazo: hasta el ${fmtD(h)}.\r\n\r\nGracias.\r\nEquipo ECRF`}
+function mailDrafts(pid,only){const web=(U.mw||"web")==="web",a=area(pid),h=mailHasta(),d=mailData(pid),out=[],body=mailBody(a,h);
   [...d.m.keys()].sort((x,y)=>x.localeCompare(y,"es")).forEach(eq=>{if(only&&only!==eq)return;
-    const subj=`Recordatorio: Encuesta de satisfacción ECRF – ${a.name} (${eq})`,b=d.m.get(eq);
-    out.push({eq,n:b.length,part:1,parts:1,bcc:b,url:mailURL(web,b,subj,body)})});
+    const subj=`Recordatorio: Encuesta ECRF – ${a.name} (${eq})`,b=d.m.get(eq),url=mailURL(web,b,subj,body);
+    out.push({eq,n:b.length,bcc:b,fits:url.length<=MAXURL,url,urlSin:mailURL(web,[],subj,body).replace(/to=&/,"")})});
   return out}
 const MTANDA=10;
-function mailOpen(list,tanda){const web=(U.mw||"web")==="web";let blocked=0,sl=list;
-  if(tanda){const st=U.mi||0;sl=list.slice(st,st+MTANDA);U.mi=st+MTANDA>=list.length?0:st+MTANDA}
+function mailOpen(list,tanda){const web=(U.mw||"web")==="web";let blocked=0;
+  const big=list.filter(d=>!d.fits).map(d=>d.eq),ok=list.filter(d=>d.fits);let sl=ok;
+  if(tanda){const st=U.mi||0;sl=ok.slice(st,st+MTANDA);U.mi=st+MTANDA>=ok.length?0:st+MTANDA}
   sl.forEach((d,i)=>{if(web){const w=window.open(d.url,"_blank");if(!w)blocked++}
     else setTimeout(()=>{const f=document.createElement("iframe");f.style.display="none";f.src=d.url;document.body.appendChild(f);setTimeout(()=>f.remove(),4000)},i*1200)});
-  U.mmsg=blocked?`El navegador bloqueó ${blocked} de ${sl.length} ventanas. Permita las ventanas emergentes para este sitio (icono a la derecha de la barra de direcciones) y pulse el botón otra vez.`:`Se abrieron ${sl.length} borrador(es). Revise cada uno y pulse Enviar.${tanda&&U.mi?` Quedan ${list.length-U.mi} por abrir.`:""}`;render()}
-function mailTeam(pid,eq){const web=(U.mw||"web")==="web",a=area(pid),h=mailHasta(),d=mailData(pid),l=d.m.get(eq)||[];
+  U.mmsg=(blocked?`El navegador bloqueó ${blocked} de ${sl.length} ventanas. Permita las ventanas emergentes para este sitio (icono a la derecha de la barra de direcciones) y pulse el botón otra vez.`:`Se abrieron ${sl.length} borrador(es). Revise cada uno y pulse Enviar.${tanda&&U.mi?` Quedan ${ok.length-U.mi} por abrir.`:""}`)
+   +(big.length?` Estos equipos son grandes y no entran en un enlace: ${big.join(", ")}. Use el botón “✉️ Enviar correo” de cada uno y pegue con Ctrl+V.`:"");render()}
+function mailTeam(pid,eq){const web=(U.mw||"web")==="web",h=mailHasta(),d=mailDrafts(pid,eq)[0];
   if(!h){U.mmsg="No hay un plazo de Vigencia activo hoy: defina uno para poder enviar recordatorios con fecha límite.";return render()}
-  if(!l.length){U.mmsg="En "+eq+" no hay personas habilitadas con correo.";return render()}
-  const subj=`Recordatorio: Encuesta de satisfacción ECRF – ${a.name} (${eq})`,body=`Estimado(a) colaborador(a):\r\n\r\nLe recordamos que tiene pendiente responder la Encuesta de satisfacción ECRF – ${a.name}.\r\n\r\nPuede responderla ingresando a este enlace:\r\n${SURVEY_LINK}\r\n\r\nIngrese con su número de ficha. Puede responderla hasta el ${fmtD(h)}.\r\n\r\nGracias por su participación.\r\n\r\nEquipo ECRF`;
-  const url=mailURL(web,l,subj,body),txt=l.join("; ");let blocked=false;
+  if(!d){U.mmsg="En "+eq+" no hay personas habilitadas con correo.";return render()}
+  const url=d.fits?d.url:d.urlSin,txt=d.bcc.join("; ");let blocked=false;
   if(web){const w=window.open(url,"_blank");if(!w)blocked=true}
   else{const f=document.createElement("iframe");f.style.display="none";f.src=url;document.body.appendChild(f);setTimeout(()=>f.remove(),4000)}
-  const fin=ok=>{U.mmsg=`Se abrió un correo para ${eq} con ${l.length} destinatarios en “Para”. Verifique que aparezcan los ${l.length}.`+(ok?" (Además quedaron copiados por si necesita pegarlos con Ctrl+V.)":"")+(blocked?" El navegador bloqueó la ventana de Outlook: permita las ventanas emergentes para este sitio y pulse otra vez.":"");render()};
+  const fin=ok=>{U.mmsg=(d.fits?`Se abrió un correo para ${eq} con ${d.n} destinatarios en “Para”.`+(ok?" (También quedaron copiados por si los necesita.)":""):(ok?`Se abrió el correo de ${eq} y se copiaron ${d.n} correos. En el borrador haga clic en “Para” y pulse Ctrl+V.`:`Se abrió el correo de ${eq}, pero no se pudieron copiar los correos: use “Copiar correos” en la lista por equipo.`))+(blocked?" El navegador bloqueó la ventana de Outlook: permita las ventanas emergentes para este sitio y pulse otra vez.":"");render()};
   if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt).then(()=>fin(true),()=>fin(false));else fin(false)}
-function mailBtn(pid){const d=mailData(pid),h=mailHasta();return `<span style="margin-left:auto"><button class="btn sm" data-a="mailx" ${d.tot?"":"disabled"}>✉️ Enviar correos recordatorios ${U.mx?"▲":"▼"}</button></span>`}
-function mailHTML(pid){if(!U.mx)return U.mmsg?`<div class="okmsg" style="margin-bottom:10px">${esc(U.mmsg)}</div>`:"";
-  const h=mailHasta(),d=mailData(pid),dr=mailDrafts(pid),keys=[...d.m.keys()].sort((x,y)=>x.localeCompare(y,"es"));
-  const st=U.mi||0,ok=h&&dr.length;
-  return `<div class="mailbox"><div class="row" style="gap:10px;flex-wrap:wrap"><b>📧 Recordatorio por correo</b>
-   <span class="hint" style="margin:0">${d.tot} persona${d.tot===1?"":"s"} habilitada${d.tot===1?"":"s"} en ${keys.length} equipo${keys.length===1?"":"s"}${d.sinc.length?` · ${d.sinc.length} sin correo`:""} · fecha límite: ${h?fmtD(h):"sin plazo activo"}</span>
-   <span style="margin-left:auto" class="row"><select data-a="mw" style="max-width:190px"><option value="web" ${(U.mw||"web")==="web"?"selected":""}>Outlook web</option><option value="app" ${U.mw==="app"?"selected":""}>Outlook de escritorio</option></select></span></div>
-   <p class="hint" style="margin:8px 0">Se envía a todas las personas habilitadas del proceso (sin distinguir quién ya respondió). Se abre un correo por equipo con todos sus correos en “Para”.</p>
-   ${!h?`<div class="err" style="margin-bottom:8px">No hay un plazo de Vigencia activo hoy: defina uno para poder enviar recordatorios con fecha límite.</div>`:""}
-   <div class="row"><button class="btn sm" data-a="mailall" ${ok?"":"disabled"}>${st?`Abrir los siguientes ${Math.min(MTANDA,dr.length-st)} (quedan ${dr.length-st})`:`Abrir todos (${dr.length} borrador${dr.length===1?"":"es"}${dr.length>MTANDA?`, de ${MTANDA} en ${MTANDA}`:""})`}</button>${st?`<button class="btn ghost sm" data-a="mailrst">Reiniciar</button>`:""}</div>
-   ${U.mmsg?`<div class="okmsg" style="margin-top:8px">${esc(U.mmsg)}</div>`:""}
-   <table style="margin-top:10px"><tr><th>EQUIPO</th><th class="c">PERSONAS CON CORREO</th><th></th></tr>${keys.map(eq=>{const n=d.m.get(eq).length,k=dr.filter(x=>x.eq===eq).length;return `<tr><td><b>${esc(eq)}</b></td><td class="c">${n}</td><td style="white-space:nowrap"><button class="btn ghost sm" data-a="mailone" data-v="${esc(eq)}" ${h?"":"disabled"}>Abrir en Outlook${k>1?" ("+k+" borradores)":""}</button> <button class="btn ghost sm" data-a="mailcp" data-v="${esc(eq)}">Copiar correos</button></td></tr>`}).join("")}</table>
-   ${d.sinc.length?`<p class="hint" style="margin-top:8px"><b>Sin correo (avisar por otro medio):</b> ${d.sinc.slice(0,40).map(u=>esc(u.name)+" ("+esc(u.eq)+")").join("; ")}${d.sinc.length>40?" … y "+(d.sinc.length-40)+" más":""}</p>`:""}
-  </div>`}
+function mailBtn(pid){return ""}
+function mailHTML(pid){return U.mmsg?`<div class="okmsg" style="margin:0 0 10px">${esc(U.mmsg)}</div>`:""}
 function viewHab(){
   const ars=scopeAreas();
   if(!S.padron.length)return `<div class="note" style="margin-left:0">Aún no hay directorio del personal. ${user().role==="administrador"?"Cárgalo en “Directorio del personal”.":"El administrador debe cargarlo primero."}</div>`;
