@@ -546,7 +546,7 @@ function mailData(pid){
   return {m,sinc,tot}}
 function mailURL(web,bcc,subj,body){const q="to="+encodeURIComponent(bcc.join(";")).replace(/%40/g,"@").replace(/%3B/g,";")+"&subject="+encodeURIComponent(subj)+"&body="+encodeURIComponent(body.replace(/\r\n/g,"\n"));
   return web?"https://outlook.office.com/mail/deeplink/compose?"+q:"mailto:?"+q}
-const MAXURL=3900;
+const MAXURL=0;
 function mailBody(a,h){return `Estimados, buen día:\r\n\r\nAgradeceré se sirvan responder la Encuesta de satisfacción de cliente ECRF – ${a.name}.\r\n\r\nLa encuesta se encuentra disponible a través del siguiente link:\r\n${SURVEY_LINK}\r\n\r\nEl plazo máximo para la atención de las encuestas es hasta el ${fmtD(h)}.\r\n\r\nGracias por su participación.`}
 function mailDrafts(pid,only){const web=(U.mw||"web")==="web",a=area(pid),h=mailHasta(),d=mailData(pid),out=[],body=mailBody(a,h);
   [...d.m.keys()].sort((x,y)=>x.localeCompare(y,"es")).forEach(eq=>{if(only&&only!==eq)return;
