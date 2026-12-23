@@ -569,6 +569,19 @@ function mailTeam(pid,eq){const web=(U.mw||"web")==="web",h=mailHasta(),d=mailDr
   else{const f=document.createElement("iframe");f.style.display="none";f.src=url;document.body.appendChild(f);setTimeout(()=>f.remove(),4000)}
   const fin=ok=>{U.mmsg=(d.fits?`Se abrió un correo para ${eq} con ${d.n} destinatarios en “Para”.`+(d.n>12?"":(ok?" (También quedaron copiados por si los necesita.)":"")):(ok?`Se abrió el correo de ${eq} y se copiaron ${d.n} correos. En el borrador haga clic en “Para” y pulse Ctrl+V.`:`Se abrió el correo de ${eq}, pero no se pudieron copiar los correos: use “Copiar correos” en la lista por equipo.`))+(blocked?" El navegador bloqueó la ventana de Outlook: permita las ventanas emergentes para este sitio y pulse otra vez.":"");render()};
   if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt).then(()=>fin(true),()=>fin(false));else fin(false)}
+function mailHelp(){
+  const st=[
+   ["Pulse “✉️ Enviar correo” en el equipo","En la tarjeta del equipo al que quiere escribir, pulse <b>✉️ Enviar correo</b>.","Los destinatarios del equipo se <b>copian automáticamente</b>."],
+   ["Se abre la pestaña de Outlook","Se abre un borrador con el asunto y el mensaje ya escritos. La casilla “Para” aparece vacía: es normal.","Si el navegador muestra “Ventana emergente bloqueada” o pide permiso para el portapapeles, pulse <b>Permitir</b> y vuelva a pulsar ✉️ Enviar correo."],
+   ["En Outlook: pegue los destinatarios en “Para” con Ctrl+V","Haga clic en la casilla <b>“Para”</b> del correo y presione <b>Ctrl + V</b> para pegar los destinatarios.",""],
+   ["Espere a que terminen de cargar los destinatarios","Outlook tarda unos segundos en reconocer todos los correos. Espere a que termine antes de continuar.",""],
+   ["Envíe el correo","Revise el asunto, el mensaje y la fecha límite, y pulse <b>Enviar</b>.",""]];
+  const n="display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:30px;border-radius:50%;background:#0b66c3;color:#fff;font-weight:700;margin-right:12px;flex:none";
+  return `<div style="margin:0 0 14px;background:#eef5ff;border:1px solid #cfe0f5;border-radius:12px;padding:16px 18px">
+<div style="font-size:16px;font-weight:700;margin-bottom:4px">📧 Cómo enviar el recordatorio por correo — paso a paso</div>
+<div class="hint" style="margin:0 0 12px">Solo se envía a las personas habilitadas en ese proceso que tienen correo (vea “con correo” en cada tarjeta).</div>
+${st.map((x,i)=>`<div style="display:flex;align-items:flex-start;background:#fff;border:1px solid #dbe7f6;border-radius:10px;padding:10px 12px;margin-bottom:8px"><span style="${n}">${i+1}</span><div><div style="font-weight:700;margin-bottom:2px">${x[0]}</div><div style="line-height:1.5">${x[1]}</div>${x[2]?`<div style="margin-top:4px;color:#1e7e34;font-size:13px">👉 ${x[2]}</div>`:""}</div></div>`).join("")}
+<div class="hint" style="margin:8px 0 0">Repita estos pasos con cada equipo (un borrador por equipo). Si Microsoft le pide iniciar sesión, hágalo en outlook.office.com y vuelva a pulsar ✉️ Enviar correo. La fecha límite sale de la Vigencia activa; si no hay una vigente, el botón lo avisa.</div></div>`}
 function mailBtn(pid){return ""}
 function mailHTML(pid){return U.mmsg?`<div class="okmsg" style="margin:0 0 10px">${esc(U.mmsg)}</div>`:""}
 function viewHab(){
@@ -589,7 +602,7 @@ function viewHab(){
       <div class="eqs"><small>${list.length} persona${list.length===1?"":"s"}${ger?" · "+esc(ger):""}${on?`<br>${n<list.length?`<b>${n} habilitada${n===1?"":"s"}</b> · `:""}<b style="color:${nc===n?"#1e7e34":"#9a6200"}">${nc} con correo</b>`:""}</small>${on?`<span style="white-space:nowrap"><button class="lnk" data-a="mailteam" data-v="${esc(eq)}">✉️ Enviar correo</button> &nbsp; <button class="lnk" data-a="pick" data-v="${esc(eq)}">${U.pe===eq?"Cerrar":"Elegir personas"}</button></span>`:""}</div>
       ${U.pe===eq&&U.pd?panelHTML(eq,list):""}</div>`}).join("");
   return `<div class="phab"><div class="pside"><div class="hint" style="margin:0 0 6px">1. Elige el proceso</div>${side}</div>
-  <div class="pmain"><div class="row" style="margin-bottom:6px"><h3 style="margin:0">${a.icon||""} ${esc(a.name)}</h3><span class="hint">${nOn} de ${names.length} equipos habilitados</span></div>
+  <div class="pmain"><div class="row" style="margin-bottom:6px"><h3 style="margin:0">${a.icon||""} ${esc(a.name)}</h3><span class="hint">${nOn} de ${names.length} equipos habilitados</span><button class="btn ghost sm" data-a="mhelp" title="Cómo enviar los correos recordatorios" style="margin-left:auto;border-radius:50%;width:32px;height:32px;padding:0;font-weight:700">${U.mhelp?"✕":"?"}</button></div>${U.mhelp?mailHelp():""}
   <p class="hint" style="margin:0 0 10px">2. Marca los equipos que deben responder este proceso. Todas las personas de un equipo marcado tendrán acceso. Con “Elegir personas” puedes habilitar solo a algunas dentro de un equipo.</p>
   <div class="row" style="margin-bottom:10px"><button class="btn sm" data-a="eqall">Seleccionar todos</button><button class="btn ghost sm" data-a="eqnone">Quitar todos</button>${mailBtn(pid)}</div>${mailHTML(pid)}
   <div class="eqgrid">${cards}</div></div></div>`}
@@ -862,6 +875,7 @@ document.addEventListener("click",e=>{
   else if(a==="mailall"){mailOpen(mailDrafts(U.hp),1)}
   else if(a==="mailrst"){U.mi=0;U.mmsg="";render()}
   else if(a==="mailone"||a==="mailteam"){mailTeam(U.hp,v)}
+  else if(a==="mhelp"){U.mhelp=!U.mhelp;render()}
   else if(a==="mailx"){U.mx=!U.mx;render()}
   else if(a==="mailcp"){const l=[].concat(...mailDrafts(U.hp,v).map(d=>d.bcc)).join("; ");(navigator.clipboard?navigator.clipboard.writeText(l):Promise.reject()).then(()=>{U.mmsg="Se copiaron los correos de "+v+".";render()},()=>{U.mmsg="No se pudo copiar automáticamente.";render()})}
   else if(a==="eqall"){const pid=U.hp;eqGroups().forEach((l,eq)=>{const r=ruleOf(pid,eq);if(!(r&&r.all&&!(r.ex||[]).length))setRule(pid,eq,{all:1,ex:[]})});U.pe=U.pd=null;habChanged();render()}
