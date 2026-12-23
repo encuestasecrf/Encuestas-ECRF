@@ -217,7 +217,7 @@ function viewForm(){
     <p><b>Indicaciones:</b><br>Para el proceso seleccionado, califique cada criterio utilizando la siguiente escala:</p>
     <div class="scalebox">${BANDS.map(b=>`<span>${b[1]} = ${b[0]}</span>`).join("")}</div>
     ${contactP([a])}</div>
-    <div class="wel">👋 ¡Bienvenido(a), ${esc(tc(enc.name))}!</div>`;
+    <div class="wel" ${as.length>1?`style="margin-bottom:18px"`:""}>👋 ¡Bienvenido(a), ${esc(tc(enc.name))}!</div>`;
     let n=0;
     if(as.length>1)h+=`<div class="stepbar"><b>Proceso ${stepN+1} de ${as.length}</b><span><i style="width:${Math.round((stepN+1)/as.length*100)}%"></i></span></div>`;
     a.qs.forEach(q=>{n++;h+=qHTML(q,dr,false,n)});
